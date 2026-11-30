@@ -1,0 +1,199 @@
+using System.ComponentModel.DataAnnotations;
+using PerfumeFactory.Data.Entities;
+
+namespace PerfumeFactory.Business.Dtos;
+
+public class PartyRequest
+{
+    [Required, StringLength(200)] public string Name { get; set; } = "";
+    public PartyType Type { get; set; }
+    [StringLength(30)] public string? Phone { get; set; }
+    [StringLength(300)] public string? Address { get; set; }
+    [StringLength(100)] public string? Country { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+public class PartyResponse
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public PartyType Type { get; set; }
+    public string? Phone { get; set; }
+    public string? Address { get; set; }
+    public string? Country { get; set; }
+    public bool IsActive { get; set; }
+}
+
+/// <summary>Purchase lines only: an item that is not in الأصناف yet. It is created in the same save as the invoice (unit pieces, opening quantity 0, not added to the price list).</summary>
+public class NewItemRequest
+{
+    [StringLength(200)] public string Name { get; set; } = "";
+    /// <summary>Required. The unit as the owner types it (kg, bottle...).</summary>
+    [StringLength(30)] public string? UnitLabel { get; set; }
+    [StringLength(30)] public string? TypeLabel { get; set; }
+    /// <summary>Optional. Blank = the next free IT-0001 style code.</summary>
+    [StringLength(30)] public string? Code { get; set; }
+}
+
+public class InvoiceLineRequest
+{
+    public int ItemId { get; set; }
+    /// <summary>Purchase only. When set, ItemId is ignored and the item is created (or an existing item with the same name is reused).</summary>
+    public NewItemRequest? NewItem { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    /// <summary>Optional. The line total the user typed. If set, the server refuses the invoice unless Quantity x UnitPrice rounds to exactly this (2 decimals).</summary>
+    public decimal? ExpectedLineTotal { get; set; }
+    /// <summary>Sale lines only. True = also save this line's unit price as the item's standing selling price (same save as the invoice).</summary>
+    public bool SaveAsItemPrice { get; set; }
+    /// <summary>Optional name for a pieces item (bottle, container...). Saved on the item with the invoice. Refused for gram items.</summary>
+    [StringLength(30)] public string? UnitLabel { get; set; }
+}
+
+public enum InvoicePaymentMode { Unrecorded, Full, Partial, None }
+
+public class CreateInvoiceRequest
+{
+    public InvoiceType Type { get; set; }
+    /// <summary>Existing party id, or 0 when PartyName is given.</summary>
+    public int PartyId { get; set; }
+    /// <summary>Typed customer (sale) or supplier (purchase) name. An existing name is reused (case-insensitive); a new name creates the party in the same save.</summary>
+    [StringLength(200)] public string? PartyName { get; set; }
+    /// <summary>Optional phone/address typed with PartyName. Saved on the party (new: set; existing: replaced only when non-blank).</summary>
+    [StringLength(30)] public string? PartyPhone { get; set; }
+    [StringLength(300)] public string? PartyAddress { get; set; }
+    /// <summary>Unrecorded (default): nothing is known about payment. Full: paid in full. Partial: PaidAmount paid. None: the owner states that nothing was paid.</summary>
+    public InvoicePaymentMode PaymentMode { get; set; } = InvoicePaymentMode.Unrecorded;
+    public decimal? PaidAmount { get; set; }
+    public DateOnly InvoiceDate { get; set; }
+    [StringLength(500)] public string? Notes { get; set; }
+    public List<InvoiceLineRequest> Lines { get; set; } = new();
+}
+
+public class InvoiceLineResponse
+{
+    public int ItemId { get; set; }
+    public string ItemCode { get; set; } = "";
+    public string ItemName { get; set; } = "";
+    public string Unit { get; set; } = "";
+    public string? UnitLabel { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal LineTotal { get; set; }
+}
+
+public class InvoiceResponse
+{
+    public int Id { get; set; }
+    public string Number { get; set; } = "";
+    public InvoiceType Type { get; set; }
+    public int PartyId { get; set; }
+    public string PartyName { get; set; } = "";
+    public string? PartyCountry { get; set; }
+    public string? PartyPhone { get; set; }
+    public string? PartyAddress { get; set; }
+    public DateOnly InvoiceDate { get; set; }
+    public InvoiceStatus Status { get; set; }
+    public string? Notes { get; set; }
+    /// <summary>Invoice total in AED (all invoices are in AED).</summary>
+    public decimal Total { get; set; }
+    /// <summary>Sum of active (not cancelled) recorded payments.</summary>
+    public decimal PaidRecorded { get; set; }
+    /// <summary>True when the owner confirmed the payment position, so Remaining is definite.</summary>
+    public bool PaidBasisConfirmed { get; set; }
+    /// <summary>Total minus recorded payments, only when PaidBasisConfirmed. Null means not known.</summary>
+    public decimal? Remaining { get; set; }
+    public List<PaymentRow> Payments { get; set; } = new();
+    public List<InvoiceLineResponse> Lines { get; set; } = new();
+}
+
+public class PaymentRow
+{
+    public int Id { get; set; }
+    public decimal Amount { get; set; }
+    public DateOnly PaymentDate { get; set; }
+    public string? Note { get; set; }
+    public bool Cancelled { get; set; }
+    public string? CancelReason { get; set; }
+}
+
+public class AddPaymentRequest
+{
+    public decimal Amount { get; set; }
+    public DateOnly PaymentDate { get; set; }
+    [StringLength(300)] public string? Note { get; set; }
+    /// <summary>True when the owner states that, with this payment, all payments for the invoice are recorded.</summary>
+    public bool ConfirmsBalance { get; set; }
+}
+
+public class CancelPaymentRequest { [StringLength(300)] public string? Reason { get; set; } }
+
+public class PartyRankingRow
+{
+    public int Rank { get; set; }
+    public int PartyId { get; set; }
+    public string Name { get; set; } = "";
+    public string? Country { get; set; }
+    public int InvoiceCount { get; set; }
+    public decimal TotalAed { get; set; }
+}
+
+public class PartyRankingResponse
+{
+    public DateOnly From { get; set; }
+    public DateOnly To { get; set; }
+    public string By { get; set; } = "value";
+    public decimal GrandTotalAed { get; set; }
+    public List<PartyRankingRow> Rows { get; set; } = new();
+}
+
+public class ProfitWarning { public string ItemCode { get; set; } = ""; public List<string> Reasons { get; set; } = new(); }
+
+public class ProfitResponse
+{
+    public DateOnly From { get; set; }
+    public DateOnly To { get; set; }
+    /// <summary>Sales whose cost is fully known: their revenue, cost and profit (AED).</summary>
+    public decimal Revenue { get; set; }
+    public decimal Cost { get; set; }
+    public decimal Profit { get; set; }
+    public int KnownSales { get; set; }
+    /// <summary>Sales that used stock with no known price (or more stock than was recorded): not counted in profit.</summary>
+    public decimal UnknownRevenue { get; set; }
+    public int UnknownSales { get; set; }
+    public int SalesWithoutInvoice { get; set; }
+    public int LegacyPricedLayers { get; set; }
+    /// <summary>Cost of stock written off as wasted or lost (known cost only). Counted against net profit.</summary>
+    public decimal WasteCost { get; set; }
+    /// <summary>Waste or loss entries whose cost is not known (not in WasteCost).</summary>
+    public int WasteUnknown { get; set; }
+    public List<ProfitWarning> Warnings { get; set; } = new();
+}
+
+public class InvoiceDeleteNegative
+{
+    public string ItemCode { get; set; } = "";
+    public string ItemName { get; set; } = "";
+    public decimal BalanceAfter { get; set; }
+}
+
+/// <summary>What deleting an invoice removes (preview) or removed (result).</summary>
+public class InvoiceDeletePreview
+{
+    public string Number { get; set; } = "";
+    public InvoiceType Type { get; set; }
+    public InvoiceStatus Status { get; set; }
+    public int PaymentsCount { get; set; }
+    public int MovementsCount { get; set; }
+    public List<string> RemovedItems { get; set; } = new();
+    public string? RemovedParty { get; set; }
+    /// <summary>Items whose stock would drop below zero. When not empty the delete is refused.</summary>
+    public List<InvoiceDeleteNegative> Negative { get; set; } = new();
+}
+
+public class PartyDeleteResult
+{
+    public string Name { get; set; } = "";
+    /// <summary>True = the row was removed. False = it has invoices, so it is hidden and the invoices keep the name.</summary>
+    public bool Removed { get; set; }
+}

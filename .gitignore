@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+logs/
+*.log
+appsettings.Development.json
+ready-to-upload/
+*.zip
+*.bak
