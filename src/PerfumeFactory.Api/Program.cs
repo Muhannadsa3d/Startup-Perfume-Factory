@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using PerfumeFactory.Data;
 using PerfumeFactory.Api.Infrastructure;
 
@@ -18,6 +18,11 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddControllers(o => o.Filters.Add<PerfumeFactory.Api.Infrastructure.ApiExceptionFilter>())
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.AddBusinessServices();
+builder.Services.AddHttpClient<PerfumeFactory.Business.Services.RateService>(c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(10);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("Oudia/1.0");
+});
 builder.Services.AddOwnerAuthentication(forceHttps);
 
 builder.Services.AddEndpointsApiExplorer();
@@ -26,6 +31,23 @@ builder.Services.AddSwaggerGen();
 if (forceHttps) builder.Services.AddHostedHttps();
 
 var app = builder.Build();
+
+// Warm-up: on start, ask the rate source once for the base currency and write the outcome to the app log.
+// This is what shows whether the deployed host itself can reach the source, and it means the first page load does not wait for it.
+using (var scope = app.Services.CreateScope())
+{
+    var log = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Rates");
+    try
+    {
+        var svc = scope.ServiceProvider.GetRequiredService<PerfumeFactory.Business.Services.RateService>();
+        var table = await svc.GetAsync("AED", true);
+        log.LogInformation("rate source OK: {Source} {Date} {Count} codes stale={Stale}", table.Source, table.Date, table.Rates.Count, table.Stale);
+    }
+    catch (Exception ex)
+    {
+        log.LogError(ex, "rate source FAILED at startup: {Reason}", scope.ServiceProvider.GetRequiredService<PerfumeFactory.Business.Services.RateService>().LastError ?? ex.Message);
+    }
+}
 
 if (forceHttps) app.UseHostedHttps();
 app.UseSecurityHeaders();

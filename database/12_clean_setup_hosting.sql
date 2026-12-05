@@ -1,4 +1,4 @@
-/* Oudia Perfumes: CLEAN SETUP for a NEW EMPTY database (hosting). Version 3.7.7.
+﻿/* Oudia Perfumes: CLEAN SETUP for a NEW EMPTY database (hosting). Version 3.7.7.
    Creates every table, view and index the app needs, in one go, and adds only the 4 default expense categories.
    No customer data, no test data. Run it ONCE on the empty database you created at the host.
    One single batch on purpose (no GO, no USE): the GUARD below stops the whole script before anything is created.
@@ -127,6 +127,7 @@ CREATE TABLE dbo.Expenses (
     CategoryId  INT           NOT NULL CONSTRAINT FK_Expenses_Categories REFERENCES dbo.ExpenseCategories(Id),
     ExpenseDate DATE          NOT NULL,
     Amount      DECIMAL(18,2) NOT NULL,
+    Currency    NVARCHAR(3)   NOT NULL CONSTRAINT DF_Expenses_Currency DEFAULT N''AED'',
     Description NVARCHAR(300) NULL,
     CancelledAt DATETIME2(0)  NULL,
     CancelReason NVARCHAR(300) NULL,

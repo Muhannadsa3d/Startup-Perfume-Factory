@@ -1,4 +1,4 @@
-using Microsoft.Data.Sqlite;
+﻿using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using PerfumeFactory.Data;
 using PerfumeFactory.Business.Services;
@@ -20,6 +20,7 @@ public class ExpensesTests : IDisposable
     }
     public void Dispose() { _db.Dispose(); _conn.Dispose(); }
     static ExpenseRequest R(string cat, decimal amt, int day = 5) => new() { Category = cat, Amount = amt, ExpenseDate = new DateOnly(2026, 11, day) };
+    static ExpenseRequest RC(string cat, decimal amt, string cur, int day = 5) => new() { Category = cat, Amount = amt, Currency = cur, ExpenseDate = new DateOnly(2026, 11, day) };
 
     [Fact]
     public async Task Create_list_total_and_reuse_category()
@@ -35,6 +36,24 @@ public class ExpensesTests : IDisposable
         foreach (var bad in new[] { R("", 5), R("a", 0), R("a", -1), R("a", 1.234m), new ExpenseRequest { Category = "a", Amount = 5 } })
             await Assert.ThrowsAsync<BusinessRuleException>(() => _c.CreateAsync(bad));
         Assert.Empty((await _c.ListAsync(new DateOnly(2000, 1, 1), new DateOnly(2100, 1, 1))).Rows);
+    }
+    [Fact]
+    public async Task Each_expense_keeps_its_own_currency_and_the_totals_split_per_currency()
+    {
+        await _c.CreateAsync(RC("إيجار", 100, ""));               // blank means AED
+        await _c.CreateAsync(RC("سفر", 50, "eur"));
+        await _c.CreateAsync(RC("سفر", 25.5m, "USD", 6));
+        var r = await _c.ListAsync(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30));
+        Assert.Equal(100m, r.Total);                               // the AED part only, no conversion
+        Assert.Equal(3, r.Totals.Count);
+        Assert.Equal(100m, r.Totals.Single(t => t.Currency == "AED").Total);
+        Assert.Equal(50m, r.Totals.Single(t => t.Currency == "EUR").Total);   // saved in capitals
+        Assert.Equal(25.5m, r.Totals.Single(t => t.Currency == "USD").Total);
+        Assert.Equal("EUR", r.Rows.Single(x => x.Amount == 50m).Currency);
+        Assert.Equal(50m, (await _c.UpdateAsync(r.Rows.Single(x => x.Amount == 50m).Id, RC("سفر", 50, "GBP"))).Amount);
+        Assert.Equal("GBP", (await _c.ListAsync(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30))).Rows.Single(x => x.Amount == 50m && !x.Cancelled).Currency);
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _c.CreateAsync(RC("a", 5, "EURO")));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _c.CreateAsync(RC("a", 5, "E1R")));
     }
     [Fact]
     public async Task Correction_and_cancel_keep_the_trail_and_count_once()

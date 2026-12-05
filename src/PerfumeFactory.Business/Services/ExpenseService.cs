@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using PerfumeFactory.Data;
 using PerfumeFactory.Business.Dtos;
 using PerfumeFactory.Data.Entities;
@@ -17,7 +17,7 @@ public class ExpenseService
         var rows = await _db.Expenses.AsNoTracking()
             .Where(e => e.ExpenseDate >= from && e.ExpenseDate <= to && (includeCancelled || e.CancelledAt == null))
             .OrderByDescending(e => e.ExpenseDate).ThenByDescending(e => e.Id)
-            .Select(e => new ExpenseRow { Id = e.Id, Category = e.Category!.Name, ExpenseDate = e.ExpenseDate, Amount = e.Amount, Description = e.Description, Cancelled = e.CancelledAt != null, CancelReason = e.CancelReason, ReplacesExpenseId = e.ReplacesExpenseId })
+            .Select(e => new ExpenseRow { Id = e.Id, Category = e.Category!.Name, ExpenseDate = e.ExpenseDate, Amount = e.Amount, Currency = e.Currency, Description = e.Description, Cancelled = e.CancelledAt != null, CancelReason = e.CancelReason, ReplacesExpenseId = e.ReplacesExpenseId })
             .ToListAsync();
         var inv = await _db.Invoices.AsNoTracking().Include(i => i.Lines).Include(i => i.Party).Include(i => i.Payments)
             .Where(i => i.Type == InvoiceType.Purchase && i.Status != InvoiceStatus.Cancelled && i.InvoiceDate >= from && i.InvoiceDate <= to)
@@ -28,7 +28,11 @@ public class ExpenseService
             Amount = i.Lines.Sum(l => InvoiceMapping.Line(l.Quantity, l.UnitPrice)),
             Paid = i.Payments.Where(x => x.CancelledAt == null && x.Direction == PaymentDirection.Out).Sum(x => x.Amount)
         }).ToList();
-        return new ExpenseListResponse { Rows = rows, Total = rows.Where(r => !r.Cancelled).Sum(r => r.Amount), Purchases = purchases, PurchasesTotal = purchases.Where(x => x.Currency == Currencies.Base).Sum(x => x.Amount),
+        var active = rows.Where(r => !r.Cancelled).ToList();
+        return new ExpenseListResponse { Rows = rows, Total = active.Where(r => r.Currency == Currencies.Base).Sum(r => r.Amount),
+            Totals = active.GroupBy(r => r.Currency).Select(g => new ExpenseTotal { Currency = g.Key, Total = g.Sum(x => x.Amount) })
+                .OrderBy(t => t.Currency == Currencies.Base ? 0 : 1).ThenBy(t => t.Currency).ToList(),
+            Purchases = purchases, PurchasesTotal = purchases.Where(x => x.Currency == Currencies.Base).Sum(x => x.Amount),
             PurchasesTotals = purchases.GroupBy(x => x.Currency).Select(g => new CurrencyTotal { Currency = g.Key, InvoiceCount = g.Count(), Total = g.Sum(x => x.Amount) }).OrderBy(t => t.Currency == Currencies.Base ? 0 : 1).ThenBy(t => t.Currency).ToList() };
     }
 
@@ -51,7 +55,7 @@ public class ExpenseService
         Validate(r);
         var old = await _db.Expenses.Include(x => x.Category).FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("المصروف مش موجود");
         if (old.CancelledAt != null) throw new BusinessRuleException("المصروف ده ملغي. سجّل مصروف جديد.");
-        var before = new { old.Id, Category = old.Category?.Name, old.ExpenseDate, old.Amount, old.Description };
+        var before = new { old.Id, Category = old.Category?.Name, old.ExpenseDate, old.Amount, old.Currency, old.Description };
         var e = new Expense { ReplacesExpenseId = id };
         await FillAsync(e, r);
         old.CancelledAt = DateTime.UtcNow; old.CancelReason = "تصحيح";
@@ -70,7 +74,7 @@ public class ExpenseService
         if ((reason?.Length ?? 0) > 300) throw new BusinessRuleException("سبب الإلغاء طويل (أقصى 300 حرف)");
         e.CancelledAt = DateTime.UtcNow; e.CancelReason = string.IsNullOrEmpty(reason) ? null : reason;
         await _db.SaveChangesAsync();
-        await _audit.RecordAsync("Cancel", "Expense", id, new { e.Id, e.ExpenseDate, e.Amount, e.Description }, reason);
+        await _audit.RecordAsync("Cancel", "Expense", id, new { e.Id, e.ExpenseDate, e.Amount, e.Currency, e.Description }, reason);
         return await RowAsync(id);
     }
 
@@ -93,10 +97,11 @@ public class ExpenseService
         e.CategoryId = cat.Id;
         e.ExpenseDate = r.ExpenseDate;
         e.Amount = r.Amount;
+        e.Currency = Currencies.Normalize(r.Currency);
         e.Description = string.IsNullOrWhiteSpace(r.Description) ? null : r.Description.Trim();
     }
 
     private Task<ExpenseRow> RowAsync(int id) => _db.Expenses.AsNoTracking().Where(x => x.Id == id)
-        .Select(x => new ExpenseRow { Id = x.Id, Category = x.Category!.Name, ExpenseDate = x.ExpenseDate, Amount = x.Amount, Description = x.Description, Cancelled = x.CancelledAt != null, CancelReason = x.CancelReason, ReplacesExpenseId = x.ReplacesExpenseId })
+        .Select(x => new ExpenseRow { Id = x.Id, Category = x.Category!.Name, ExpenseDate = x.ExpenseDate, Amount = x.Amount, Currency = x.Currency, Description = x.Description, Cancelled = x.CancelledAt != null, CancelReason = x.CancelReason, ReplacesExpenseId = x.ReplacesExpenseId })
         .FirstAsync();
 }

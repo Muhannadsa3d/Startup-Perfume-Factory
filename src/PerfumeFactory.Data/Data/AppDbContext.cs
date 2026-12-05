@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using PerfumeFactory.Data.Entities;
 
 namespace PerfumeFactory.Data;
@@ -18,6 +18,7 @@ public class AppDbContext : DbContext
     public DbSet<Price> Prices => Set<Price>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -99,8 +100,20 @@ public class AppDbContext : DbContext
             e.Property(x => x.Method).HasConversion<string>().HasMaxLength(15);
             e.Property(x => x.Amount).HasPrecision(18, 2);
         });
+        b.Entity<ExchangeRate>(e =>
+        {
+            e.HasKey(x => new { x.BaseCode, x.QuoteCode, x.RateDate });
+            e.Property(x => x.BaseCode).HasMaxLength(3);
+            e.Property(x => x.QuoteCode).HasMaxLength(3);
+            e.Property(x => x.Source).HasMaxLength(60);
+            e.Property(x => x.Rate).HasPrecision(18, 8);
+        });
         b.Entity<ExpenseCategory>(e => e.HasIndex(x => x.Name).IsUnique());
-        b.Entity<Expense>(e => e.Property(x => x.Amount).HasPrecision(18, 2));
+        b.Entity<Expense>(e =>
+        {
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.Currency).HasMaxLength(3).HasDefaultValue("AED");
+        });
 
         // SQLite (used only by the tests) cannot add up decimal columns in a query, so store them as double there.
         if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")

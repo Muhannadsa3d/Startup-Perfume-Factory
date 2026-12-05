@@ -1,4 +1,4 @@
-namespace PerfumeFactory.Data.Entities;
+﻿namespace PerfumeFactory.Data.Entities;
 
 public class Item
 {
@@ -106,6 +106,8 @@ public class Expense
     public ExpenseCategory? Category { get; set; }
     public DateOnly ExpenseDate { get; set; }
     public decimal Amount { get; set; }
+    /// <summary>The currency the amount was paid in (3 letters). Amount is kept exactly as entered, no conversion.</summary>
+    public string Currency { get; set; } = "AED";
     public string? Description { get; set; }
     /// <summary>Set when the expense is cancelled. The row is kept; it is just not counted.</summary>
     public DateTime? CancelledAt { get; set; }
@@ -136,4 +138,15 @@ public class Price
     public decimal UnitPrice { get; set; }
     public DateTime SetAt { get; set; } = DateTime.Now;
     public bool IsActive { get; set; } = true;
+}
+
+/// <summary>One fetched exchange rate: 1 BaseCode = Rate QuoteCode, on RateDate, from Source.</summary>
+public class ExchangeRate
+{
+    public string BaseCode { get; set; } = "";
+    public string QuoteCode { get; set; } = "";
+    public DateOnly RateDate { get; set; }
+    public decimal Rate { get; set; }
+    public string Source { get; set; } = "";
+    public DateTime FetchedAt { get; set; } = DateTime.UtcNow;
 }

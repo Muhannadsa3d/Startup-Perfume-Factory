@@ -290,7 +290,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     <button class="btn" id="aBtn">دخول</button>
     <p style="text-align:center;margin:12px 0 0"><a href="#" id="aForgot" style="color:var(--brand,#7b4a2a);font-size:14px;padding:10px;display:inline-block">نسيت كلمة السر؟</a></p>
   </form>
-  <div class="credit" dir="ltr">Developed by Muhannad Saad<a href="tel:+201151311340" dir="ltr">+201151311340</a><span>v3.7.19</span></div>
+  <div class="credit" dir="ltr">Developed by Muhannad Saad<a href="tel:+201151311340" dir="ltr">+201151311340</a><span>v3.7.22</span></div>
 </div></div>
 <aside class="hide" id="side">
   <img src="logo.png" alt="Oudia Perfumes">
@@ -420,7 +420,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   <div class="panel">
     <form id="fExp" class="grid">
       <div><label>النوع</label><input name="category" list="expCats" maxlength="100" autocomplete="off" required placeholder="مثلاً: رواتب، إيجار، كهرباء"><datalist id="expCats"></datalist></div>
-      <div><label>المبلغ (درهم)</label><input name="amount" type="number" min="0" step="0.01" required></div>
+      <div><label>المبلغ</label><input name="amount" type="number" min="0" step="0.01" required></div>
+      <div><label>العملة</label><select name="currency" id="eCur"></select></div>
       <div><label>التاريخ</label><input name="expenseDate" type="date" required></div>
       <div><label>ملاحظة</label><input name="description" maxlength="300"></div>
       <div class="wide"><button class="btn" type="submit" id="eBtn">إضافة المصروف</button> <button class="btn sec hide" type="button" id="eCancel">إلغاء التعديل</button></div>
@@ -460,7 +461,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     <div class="note" id="rankNote"></div>
   </div>
 </section>
-<div class="credit" dir="ltr">Developed by Muhannad Saad<a href="tel:+201151311340" dir="ltr">+201151311340</a><span>v3.7.19</span></div>
+<div class="credit" dir="ltr">Developed by Muhannad Saad<a href="tel:+201151311340" dir="ltr">+201151311340</a><span>v3.7.22</span></div>
 </main>
 
 <dialog id="dlg"></dialog>
@@ -813,41 +814,54 @@ async function loadItems(){
 function monthRange(m){const [y,mo]=m.split('-').map(Number);const last=new Date(y,mo,0).getDate();return [m+'-01',m+'-'+String(last).padStart(2,'0')]}
 function profCfg(){let c={};try{c=JSON.parse(localStorage.getItem('profCfg')||'{}')||{}}catch(e){}c.cur=/^[A-Z]{3}$/.test(c.cur||'')?c.cur:'AED';c.rates=(c.rates&&typeof c.rates==='object')?c.rates:{};return c}
 function profSave(c){try{localStorage.setItem('profCfg',JSON.stringify(c))}catch(e){}}
-function profCtl(r,present,cfg,expTotal){
-  const rc=cfg.cur,need=new Set();
+let addCurs=[],addOpen=false,ctlArgs=null;
+let autoRates={},autoMeta=null;const effRate=(cfg,c)=>cfg.rates[c]>0?cfg.rates[c]:(autoRates[c]>0?autoRates[c]:null);
+function profCtl(r,present,cfg,exTotals){
+  ctlArgs=[r,present,cfg,exTotals];
+  const rc=cfg.cur,need=new Set(),hide=Array.isArray(cfg.hide)?cfg.hide:[];
   present.forEach(x=>need.add(x));
-  (r.missingRates||[]).forEach(x=>need.add(x));
-  Object.keys(cfg.rates).forEach(x=>need.add(x));
-  if(rc!==BASECUR&&expTotal>0)need.add(BASECUR);   // expenses are recorded in AED, so they need a rate when the profit currency is not AED
+  (exTotals||[]).forEach(t=>{if(t.total>0&&t.currency!==rc)need.add(t.currency)});
+  addCurs.forEach(x=>need.add(x));
+  hide.forEach(x=>need.delete(x));
   need.delete(rc);
-  const codes=[...new Set([...CURS.map(x=>x[0]),...present,rc,...need])].sort();
-  const rcOpts=[...new Set([...codes])].map(c=>`<option value="${esc(c)}"></option>`).join('');
+  const codes=[...new Set([...CURCODES,...present,rc,...need])].sort();
+  const rcOpts=codes.map(c=>`<option value="${esc(c)}"></option>`).join('');
   const addOpts=codes.filter(c=>c!==rc&&!need.has(c)).map(c=>`<option value="${esc(c)}"></option>`).join('');
-  const pills=[...need].map(c=>`<span class="ratePill" dir="ltr"><span class="pair">${esc(c)} → ${esc(rc)}</span><input class="pcRate" data-c="${esc(c)}" type="number" min="0" step="any" dir="ltr" data-notr placeholder="${isEN()?'rate':'سعر'}" value="${cfg.rates[c]>0?cfg.rates[c]:''}" aria-label="${esc(c)} to ${esc(rc)}"></span>`).join('');
+  const pills=[...need].map(c=>`<span class="ratePill" dir="ltr"><input class="pillCur" data-old="${esc(c)}" list="pillCurList" value="${esc(c)}" maxlength="3" dir="ltr" data-notr aria-label="currency to convert" style="width:56px;border:0;border-bottom:1px dashed #cbb6a2;background:transparent;font:inherit;font-weight:600;color:#7b4a2a;text-align:center;text-transform:uppercase;padding:0 2px"><span class="pair" data-notr style="opacity:.8">→ ${esc(rc)}</span><input class="pcRate" data-c="${esc(c)}" type="number" min="0" step="any" dir="ltr" data-notr placeholder="${isEN()?'rate':'سعر'}" value="${cfg.rates[c]>0?cfg.rates[c]:(autoRates[c]>0?autoRates[c]:'')}" aria-label="${esc(c)} to ${esc(rc)}"><button type="button" data-rm="${esc(c)}" title="${isEN()?'remove':'شيل'}" aria-label="remove" style="border:0;background:transparent;cursor:pointer;padding:0 4px;color:#8a6a52;font-size:15px;line-height:1">×</button></span>`).join('');
+  const addBox=addOpen?`<input id="rateAdd" list="rateAddList" maxlength="3" dir="ltr" data-notr placeholder="${isEN()?'code':'كود'}" style="width:86px" aria-label="add currency to convert"><datalist id="rateAddList">${addOpts}</datalist>`:`<button type="button" id="rateAddBtn" title="${isEN()?'add a currency':'زود عملة'}" aria-label="add a currency" style="border:1px solid #d9c7b6;background:transparent;border-radius:999px;cursor:pointer;padding:4px 10px;color:#8a6a52;font-size:15px;line-height:1">+</button>`;
   const empty=need.size?'':`<span class="hint" style="margin:0">مفيش تحويل مطلوب</span>`;
-  $('#profCtl').innerHTML=`<label style="margin:0">عملة المكسب</label><input id="pcCur" list="pcCurList" value="${esc(rc)}" maxlength="3" dir="ltr" style="width:80px;text-transform:uppercase"><datalist id="pcCurList">${rcOpts}</datalist>`+pills+
-    `<input id="rateAdd" list="rateAddList" maxlength="3" dir="ltr" data-notr placeholder="${isEN()?'add currency':'زود عملة'}" style="width:170px" aria-label="add currency to convert"><datalist id="rateAddList">${addOpts}</datalist>`+empty;
-  $('#pcCur').onchange=e=>{const v=(e.target.value||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(v)){toast('اكتب كود العملة 3 حروف (مثلاً AED أو USD)',false);e.target.value=rc;return}const c=profCfg();c.cur=v;profSave(c);rememberCur(v);loadMonthTotals()};
-  $('#rateAdd').onchange=e=>{const v=(e.target.value||'').trim().toUpperCase();e.target.value='';if(!v)return;if(!/^[A-Z]{3}$/.test(v)){toast('اكتب كود العملة 3 حروف (مثلاً AED أو USD)',false);return}if(v===rc){toast('اختار عملة غير عملة المكسب',false);return}const c=profCfg();if(c.rates[v]===undefined)c.rates[v]=0;profSave(c);loadMonthTotals()};
-  document.querySelectorAll('.pcRate').forEach(i=>i.onchange=()=>{const c=profCfg(),v=Number(i.value);if(i.value===''||!(v>0)){delete c.rates[i.dataset.c]}else c.rates[i.dataset.c]=v;profSave(c);loadMonthTotals()});
+  const src=autoMeta?`<span class="hint" style="margin:0 6px 0 0;white-space:nowrap">${isEN()?'auto: '+esc(autoMeta.source)+' '+esc(String(autoMeta.date).split('T')[0]):'أسعار تلقائية: '+esc(autoMeta.source)+' '+esc(String(autoMeta.date).split('T')[0])}${autoMeta.stale?(isEN()?' (last known)':' (آخر سعر معروف)'):''}</span><button type="button" id="rateRefresh" style="border:1px solid #d9c7b6;background:transparent;border-radius:999px;cursor:pointer;padding:2px 9px;color:#8a6a52;font-size:13px;line-height:1.5">${isEN()?'refresh':'تحديث'}</button>`:'';
+  $('#profCtl').innerHTML=`<label style="margin:0">عملة المكسب</label><input id="pcCur" list="pcCurList" value="${esc(rc)}" maxlength="3" dir="ltr" style="width:80px;text-transform:uppercase"><datalist id="pcCurList">${rcOpts}</datalist>`+pills+addBox+empty+src+`<datalist id="pillCurList">${codes.filter(c=>c!==rc).map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist>`;
+  const save=c=>profSave(c);
+  $('#pcCur').onchange=e=>{const v=(e.target.value||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(v)){toast('اكتب كود العملة 3 حروف (مثلاً AED أو USD)',false);e.target.value=rc;return}const c=profCfg();c.cur=v;save(c);rememberCur(v);addCurs=[];loadMonthTotals()};
+  const rf=$('#rateRefresh');if(rf)rf.onclick=async()=>{rf.disabled=true;rf.textContent=isEN()?'…':'…';try{const t=await send('POST','Rates/refresh?baseCurrency='+encodeURIComponent(rc),{});const raw=t.rates||{};autoRates={};Object.keys(raw).forEach(k=>{if(raw[k]>0)autoRates[k]=Math.round((1/raw[k])*1e4)/1e4});autoMeta=t;}catch(e){toast(e.message,false)}await loadMonthTotals()};
+  const ab=$('#rateAddBtn');if(ab)ab.onclick=()=>{addOpen=true;profCtl(...ctlArgs)};
+  const ai=$('#rateAdd');if(ai)ai.onchange=e=>{const v=(e.target.value||'').trim().toUpperCase();e.target.value='';if(!v){addOpen=false;profCtl(...ctlArgs);return}if(!/^[A-Z]{3}$/.test(v)){toast('اكتب كود العملة 3 حروف (مثلاً AED أو USD)',false);return}if(v===rc){toast('اختار عملة غير عملة المكسب',false);return}const c=profCfg();c.hide=(Array.isArray(c.hide)?c.hide:[]).filter(x=>x!==v);save(c);if(!addCurs.includes(v))addCurs.push(v);addOpen=false;ctlArgs[2]=profCfg();profCtl(...ctlArgs)};
+  document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{const v=b.dataset.rm,c=profCfg();addCurs=addCurs.filter(x=>x!==v);c.hide=[...new Set([...(Array.isArray(c.hide)?c.hide:[]),v])];save(c);ctlArgs[2]=profCfg();profCtl(...ctlArgs)});
+  document.querySelectorAll('.pillCur').forEach(inp=>inp.onchange=()=>{const old=inp.dataset.old,v=(inp.value||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(v)){toast('اكتب كود العملة 3 حروف (مثلاً AED أو USD)',false);inp.value=old;return}if(v===rc){toast('اختار عملة غير عملة المكسب',false);inp.value=old;return}if(v===old)return;if([...document.querySelectorAll('.pillCur')].some(x=>x!==inp&&x.value.trim().toUpperCase()===v)){toast('العملة دي موجودة في السطر خلاص',false);inp.value=old;return}const c=profCfg();c.hide=(Array.isArray(c.hide)?c.hide:[]).filter(x=>x!==v);if(c.rates[old]>0){c.rates[v]=c.rates[old]}delete c.rates[old];save(c);addCurs=addCurs.filter(x=>x!==old);if(!addCurs.includes(v))addCurs.push(v);ctlArgs[2]=profCfg();profCtl(...ctlArgs)});
+  document.querySelectorAll('.pcRate').forEach(i=>i.onchange=()=>{const c=profCfg(),v=Number(i.value);if(i.value===''||!(v>0)){delete c.rates[i.dataset.c]}else c.rates[i.dataset.c]=v;save(c);loadMonthTotals()});
 }
-  async function loadMonthTotals(){
+
+async function loadMonthTotals(){
   const m=$('#dMonth').value||today().slice(0,7);const [a,b]=monthRange(m);
   const present=new Set(['AED']);
   try{const [p,v]=await Promise.all([api('Invoices/ranking?type=Purchase&from='+a+'&to='+b+'&take=1'),api('Invoices/ranking?type=Sale&from='+a+'&to='+b+'&take=1')]);
     (p.totals||[]).concat(v.totals||[]).forEach(t=>present.add(t.currency));
     $('#cIn').innerHTML=monTot(p.totals).split(' | ').map(esc).join('<br>');$('#cOut').innerHTML=monTot(v.totals).split(' | ').map(esc).join('<br>')}catch(e){toast(e.message,false)}
-  let expTotal=null;try{const ex=await api(`Expenses?from=${a}&to=${b}`);expTotal=ex.total;$('#cExp').textContent=aed(expTotal);}catch(e){$('#cExp').textContent='-';}
-  try{const cfg=profCfg(),rc=cfg.cur||'AED',rl=Object.keys(cfg.rates).filter(k=>k!==rc&&cfg.rates[k]>0).map(k=>k+':'+cfg.rates[k]).join(',');
+  let exTotals=null;try{const ex=await api(`Expenses?from=${a}&to=${b}`);exTotals=ex.totals||[];$('#cExp').innerHTML=exTotals.length?exTotals.map(t=>esc(mon(t.total,t.currency))).join('<br>'):mon(0,BASECUR);}catch(e){$('#cExp').textContent='-';}
+  const cfg0=profCfg(),rc0=cfg0.cur||'AED';
+  try{const t=await api('Rates?baseCurrency='+encodeURIComponent(rc0));const raw=t.rates||{};autoRates={};Object.keys(raw).forEach(k=>{if(raw[k]>0)autoRates[k]=Math.round((1/raw[k])*1e4)/1e4});autoMeta=t;}catch(e){autoRates={};autoMeta=null}
+  try{const cfg=profCfg(),rc=cfg.cur||'AED',eff=Object.assign({},autoRates,cfg.rates),rl=Object.keys(eff).filter(k=>k!==rc&&eff[k]>0).map(k=>k+':'+eff[k]).join(',');
     const r=await api('Invoices/profit?from='+a+'&to='+b+'&currency='+rc+'&rates='+encodeURIComponent(rl));const monC=n=>mon(n,rc);
-    profCtl(r,present,cfg,expTotal);
+    profCtl(r,present,cfg,exTotals);
     $('#cProfit').textContent=monC(Math.abs(r.profit));$('#cProfit').parentElement.className='stat '+(r.profit<0?'low':'good');
     const tot=r.knownSales+r.unknownSales,part=r.unknownSales>0;
-    const ex2=expTotal==null?null:(rc===BASECUR?expTotal:(r.baseRate>0?Math.round(expTotal*r.baseRate*100)/100:null));
-    if(ex2==null){$('#cNet').textContent='-';$('#cNetNote').textContent=expTotal==null?'':'اكتب سعر الدرهم فوق علشان يتحسب الصافي.'}else{const wc=r.wasteCost||0,pn=part||r.wasteUnknown>0;const nv=Math.round((r.profit-wc-ex2)*100)/100,loss=nv<0;$('#cNet').textContent=loss?monC(-nv):monC(nv);$('#cNet').parentElement.className='stat '+(loss?'low':'good');$('#cNetLbl').textContent=(loss?'خسارة بعد المصروفات':'صافي الربح بعد المصروفات');$('#cNetNote').textContent=(part?'النتيجة جزئية لأن في مبيعات تكلفتها غير معروفة، فمكسبها مش محسوب. ':'')+(r.wasteUnknown>0?`في ${r.wasteUnknown} تالف/فاقد تكلفته غير معروفة وما اتخصمش. `:'')+`الصافي = المكسب ${monC(r.profit)}${wc?` ناقص التالف والفاقد ${monC(wc)}`:''} ناقص المصروفات ${monC(ex2)}${rc!==BASECUR?' (متحوّلة من '+aed(expTotal)+')':''}.`}
+    const exRate=t=>{const c=t.currency;if(c===rc)return 1;const rt=c===BASECUR?(effRate(cfg,c)||r.baseRate):effRate(cfg,c);return rt>0?rt:null};
+    let ex2=null,noRate=[];if(exTotals){ex2=0;exTotals.forEach(t=>{const rt=exRate(t);if(rt==null)noRate.push(t.currency);else ex2+=t.total*rt});ex2=Math.round(ex2*100)/100}
+    if(ex2==null||noRate.length){$('#cNet').textContent='-';$('#cNetNote').textContent=ex2==null?'':(isEN()?`I need a rate for ${noRate.join(' and ')} to ${rc} above to work out the net.`:`محتاج سعر ${noRate.map(cn).join(' و ')} مقابل ${cn(rc)} فوق علشان يتحسب الصافي.`)}else{const wc=r.wasteCost||0,pn=part||r.wasteUnknown>0;const nv=Math.round((r.profit-wc-ex2)*100)/100,loss=nv<0;$('#cNet').textContent=loss?monC(-nv):monC(nv);$('#cNet').parentElement.className='stat '+(loss?'low':'good');$('#cNetLbl').textContent=(loss?'خسارة بعد المصروفات':'صافي الربح بعد المصروفات');$('#cNetNote').textContent=(part?'النتيجة جزئية لأن في مبيعات تكلفتها غير معروفة، فمكسبها مش محسوب. ':'')+(r.wasteUnknown>0?`في ${r.wasteUnknown} تالف/فاقد تكلفته غير معروفة وما اتخصمش. `:'')+`الصافي = المكسب ${monC(r.profit)}${wc?` ناقص التالف والفاقد ${monC(wc)}`:''} ناقص المصروفات ${monC(ex2)}${exTotals.some(t=>t.currency!==rc)?(isEN()?' (expenses in other currencies converted at the rates above)':' (المصروفات بعملات تانية متحوّلة بأسعار التحويل اللي فوق)'):''}.`}
     $('#cProfitLbl').textContent=r.profit<0?'خسارة (قبل المصروفات)':'المكسب (قبل المصروفات)';
     let warn=part?`<b style="color:#b3261e">تنبيه: ده مكسب ${r.knownSales} بيع من ${tot} بس.</b> ${r.unknownSales} بيع (${monC(r.unknownRevenue)}) تكلفتها غير معروفة، وماتحسبتش في المكسب.`:(tot?`المكسب محسوب من كل المبيعات (${tot}).`:'مفيش مبيعات في الشهر ده.');
-    const oc=r.otherCurrencySales>0?`<br>${r.otherCurrencySales} بيع بعملة مالهاش سعر تحويل مش داخل في المكسب. اكتب السعر فوق.`:'';warn+=oc;const used=Object.keys(cfg.rates).filter(k=>k!==rc&&cfg.rates[k]>0&&(present.has(k)||(r.missingRates||[]).includes(k)||k==='AED'));if(used.length)warn+=`<br>أسعار التحويل المستخدمة: ${used.map(k=>'1 '+cn(k)+' = '+cfg.rates[k]+' '+cn(rc)).join('، ')}.<span> (سعر واحد ثابت لكل الفواتير، مش سعر يوم الفاتورة.)</span>`;const more=[`المحسوب: إيراد ${monC(r.revenue)} ناقص تكلفة ${monC(r.cost)}، من مبيعات الصنف فيها تكلفة معروفة.`,'التكلفة بمتوسط أسعار الشراء. كمية من غير سعر شراء مبيعاتها «غير معروفة» لحد ما كميتها ترجع صفر.','ده قبل أي مصروفات، ومش صافي الربح.'];
+    const oc=r.otherCurrencySales>0?`<br>${r.otherCurrencySales} بيع بعملة مالهاش سعر تحويل مش داخل في المكسب. اكتب السعر فوق.`:'';warn+=oc;const used=Object.keys(cfg.rates).filter(k=>k!==rc&&cfg.rates[k]>0&&(present.has(k)||(r.missingRates||[]).includes(k)||k==='AED'));if(used.length)warn+=`<br>أسعار التحويل المستخدمة: ${used.map(k=>'1 '+cn(k)+' = '+(cfg.rates[k]>0?cfg.rates[k]:effRate(cfg,k))+' '+cn(rc)+(cfg.rates[k]>0?'':' (تلقائي)')).join('، ')}.<span> (سعر واحد ثابت لكل الفواتير، مش سعر يوم الفاتورة.)</span>`;const more=[`المحسوب: إيراد ${monC(r.revenue)} ناقص تكلفة ${monC(r.cost)}، من مبيعات الصنف فيها تكلفة معروفة.`,'التكلفة بمتوسط أسعار الشراء. كمية من غير سعر شراء مبيعاتها «غير معروفة» لحد ما كميتها ترجع صفر.','ده قبل أي مصروفات، ومش صافي الربح.'];
     if(r.salesWithoutInvoice)more.push(`${r.salesWithoutInvoice} حركة بيع بدون فاتورة مش محسوبة.`);
     if((r.warnings||[]).some(w=>w.reasons.includes('deficit')))more.push('في صنف خرج منه أكتر من اللي دخل بتاريخه: راجع التواريخ.');
     $('#cProfitNote').innerHTML=warn+`<details style="margin-top:4px"><summary style="cursor:pointer">تفاصيل</summary>${more.map(esc).join('<br>')}</details>`}catch(e){$('#cProfit').textContent='-'}
@@ -1283,21 +1297,23 @@ const suggestTotal=(it,q)=>it&&it.sellPrice&&q>0?Math.round(q*it.sellPrice*100)/
 async function loadExp(){
   const f=$('#eFrom').value,t=$('#eTo').value;if(!f||!t){toast('اختار التاريخين',false);return}
   try{const [r,c]=await Promise.all([api(`Expenses?from=${f}&to=${t}&includeCancelled=${$('#eAll').checked}`),api('Expenses/categories')]);
-    EXP=r.rows;$('#expCats').innerHTML=c.map(n=>`<option value="${esc(n)}">`).join('');
-    $('#expTable').innerHTML=table([{h:'التاريخ',f:x=>x.expenseDate},{h:'النوع',f:x=>esc(x.category)},{h:'المبلغ',n:1,f:x=>x.cancelled?`<s>${aed(x.amount)}</s>`:aed(x.amount)},{h:'ملاحظة',f:x=>esc(x.description||'')},{h:'',f:x=>x.cancelled?`<span class="hint">ملغي${x.cancelReason?': '+esc(x.cancelReason):''}</span>`:`<div class="ra"><button class="btn sec small" data-ee="${x.id}" type="button">تعديل</button><button class="btn sec small" data-ed="${x.id}" type="button">إلغاء</button></div>`}],EXP,'مفيش مصروفات في الفترة دي.');
+    EXP=r.rows;$('#expCats').innerHTML=c.map(n=>`<option value="${esc(n)}">`).join('');expCurList($('#eCur')?$('#eCur').value:null);
+    $('#expTable').innerHTML=table([{h:'التاريخ',f:x=>x.expenseDate},{h:'النوع',f:x=>esc(x.category)},{h:'المبلغ',n:1,f:x=>x.cancelled?`<s>${mon(x.amount,x.currency)}</s>`:mon(x.amount,x.currency)},{h:'ملاحظة',f:x=>esc(x.description||'')},{h:'',f:x=>x.cancelled?`<span class="hint">ملغي${x.cancelReason?': '+esc(x.cancelReason):''}</span>`:`<div class="ra"><button class="btn sec small" data-ee="${x.id}" type="button">تعديل</button><button class="btn sec small" data-ed="${x.id}" type="button">إلغاء</button></div>`}],EXP,'مفيش مصروفات في الفترة دي.');
     $('#purTable').innerHTML=r.purchases.length?table([{h:'الفاتورة',f:x=>esc(x.number)},{h:'التاريخ',f:x=>x.invoiceDate},{h:'المورد',f:x=>esc(x.partyName)},{h:'قيمة الفاتورة',n:1,f:x=>mon(x.amount,x.currency)},{h:'المدفوع',n:1,f:x=>mon(x.paid,x.currency)}],r.purchases):'<p class="hint">مفيش فواتير شراء في الفترة دي.</p>';
     $('#purNote').textContent=`إجمالي مشتريات الفترة (فواتير شراء غير ملغية): ${monTot(r.purchasesTotals)} (كل عملة لوحدها، من غير تحويل). إجمالي المصروفات + مشتريات الدرهم: ${aed(r.total+r.purchasesTotal)}.`;
-    $('#expNote').textContent=EXP.length?`إجمالي المصروفات الفعّالة في الفترة: ${aed(r.total)}.`:'';
+    $('#expNote').textContent=EXP.length?`إجمالي المصروفات الفعّالة في الفترة: ${r.totals&&r.totals.length?monTot(r.totals):mon(0,BASECUR)} (كل عملة لوحدها، من غير تحويل).`:'';
   }catch(e){toast(e.message,false)}
 }
-function expReset(){expEdit=null;$('#fExp').reset();$('#fExp').expenseDate.value=today();$('#eBtn').textContent='إضافة المصروف';$('#eCancel').classList.add('hide')}
+function expCurList(sel){const s2=$('#eCur');if(!s2)return;s2.innerHTML=CURS.map(([k,v])=>`<option value="${k}"${k===(sel||BASECUR)?' selected':''}>${isEN()?k:k+' - '+v}</option>`).join('');if(sel&&!CURCODES.includes(sel)){s2.insertAdjacentHTML('beforeend',`<option value="${esc(sel)}" selected>${esc(sel)}</option>`)}}
+function expReset(){expEdit=null;const keep=$('#eCur')?$('#eCur').value:BASECUR;$('#fExp').reset();expCurList(keep);$('#fExp').expenseDate.value=today();$('#eBtn').textContent='إضافة المصروف';$('#eCancel').classList.add('hide')}
 $('#fExp').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;
-  const body={category:f.category.value.trim(),amount:Number(f.amount.value),expenseDate:f.expenseDate.value,description:f.description.value.trim()||null};
+  const cur=getCur(new FormData(f));if(!cur)return;
+  const body={category:f.category.value.trim(),amount:Number(f.amount.value),currency:cur,expenseDate:f.expenseDate.value,description:f.description.value.trim()||null};
   try{await send(expEdit?'PUT':'POST',expEdit?'Expenses/'+expEdit:'Expenses',body);
     toast(expEdit?'تم حفظ التعديل':'تم تسجيل المصروف');expReset();await loadExp()}catch(e){toast(e.message,false)}};
 $('#eCancel').onclick=expReset;$('#eGo').onclick=loadExp;$('#eAll').onchange=loadExp;
 $('#expTable').onclick=async ev=>{const b=ev.target.closest('button');if(!b)return;
-  if(b.dataset.ee){const x=EXP.find(r=>r.id==b.dataset.ee),f=$('#fExp');expEdit=x.id;f.category.value=x.category;f.amount.value=x.amount;f.expenseDate.value=x.expenseDate;f.description.value=x.description||'';$('#eBtn').textContent='حفظ التعديل';$('#eCancel').classList.remove('hide');f.scrollIntoView()}
+  if(b.dataset.ee){const x=EXP.find(r=>r.id==b.dataset.ee),f=$('#fExp');expEdit=x.id;f.category.value=x.category;f.amount.value=x.amount;expCurList(x.currency||BASECUR);f.expenseDate.value=x.expenseDate;f.description.value=x.description||'';$('#eBtn').textContent='حفظ التعديل';$('#eCancel').classList.remove('hide');f.scrollIntoView()}
   if(b.dataset.ed&&confirm('تلغي المصروف ده؟ هيفضل ظاهر في «إظهار الملغي» بس مش هيتحسب.')){try{await send('POST','Expenses/'+b.dataset.ed+'/cancel',{});toast('تم إلغاء المصروف');if(expEdit==b.dataset.ed)expReset();await loadExp()}catch(e){toast(e.message,false)}}};
 $('#eTo').value=today();$('#eFrom').value=today().slice(0,7)+'-01';$('#fExp').expenseDate.value=today();
 $('#kTo').value=today();$('#kFrom').value=today().slice(0,4)+'-01-01';
