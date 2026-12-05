@@ -35,8 +35,12 @@ public static class StartupExtensions
                 o.Cookie.HttpOnly = true;
                 o.Cookie.SameSite = SameSiteMode.Strict;
                 o.Cookie.SecurePolicy = forceHttps ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
-                o.ExpireTimeSpan = TimeSpan.FromHours(12);
-                o.SlidingExpiration = true;
+                // The login lasts as long as the browser session: the cookie carries no Expires/Max-Age,
+                // so closing the browser or the installed app window ends it. While it stays open there is
+                // no idle timeout, so a long day of use never logs the owner out mid-work.
+                o.ExpireTimeSpan = TimeSpan.FromDays(3650);
+                o.SlidingExpiration = false;
+                o.Cookie.MaxAge = null;
                 o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; };
                 o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
             });
