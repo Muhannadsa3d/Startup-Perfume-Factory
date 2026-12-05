@@ -1,0 +1,34 @@
+{
+  "id": "/",
+  "name": "Oudia Perfumes",
+  "short_name": "Oudia",
+  "description": "نظام إدارة مصنع عطور أوديا: المخزون والتصنيع والفواتير",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#7b4b2a",
+  "background_color": "#f6f1e4",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

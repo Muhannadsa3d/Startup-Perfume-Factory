@@ -194,6 +194,66 @@ public class EditDeleteTests : IDisposable
         Assert.Equal(profitBefore.Revenue, profitAfter.Revenue);
     }
 
+    private async Task<InvoiceResponse> MakeIn(string cur, InvoiceType t, int party, string date, params (int item, decimal q, decimal p)[] lines)
+    { var r = Req(t, party, date, lines); r.Currency = cur; return await _inv.CreateAsync(r); }
+
+    [Fact]
+    public async Task Currency_defaults_to_AED_is_normalised_is_validated_and_kept_on_edit()
+    {
+        var a = await Item("A"); var s = await Party("S", PartyType.Supplier);
+        Assert.Equal("AED", (await Make(InvoiceType.Purchase, s.Id, "2026-11-01", (a.Id, 10, 1))).Currency);
+        var usd = await MakeIn(" usd ", InvoiceType.Purchase, s.Id, "2026-11-02", (a.Id, 10, 1));
+        Assert.Equal("USD", usd.Currency);
+        foreach (var bad in new[] { "US", "DOLLAR", "U$D", "12E" })
+            await Assert.ThrowsAsync<BusinessRuleException>(() => MakeIn(bad, InvoiceType.Purchase, s.Id, "2026-11-03", (a.Id, 1, 1)));
+        Assert.Equal(2, await _db.Invoices.CountAsync());                                   // refused ones saved nothing
+        var edit = Req(InvoiceType.Purchase, s.Id, "2026-11-02", (a.Id, 12, 1)); edit.Currency = "EUR";   // an edit cannot change the currency
+        var after = await _inv.UpdateAsync(usd.Id, edit);
+        Assert.Equal("USD", after.Currency);
+        Assert.Equal("USD", (await _inv.ListAsync(InvoiceType.Purchase, null, null, null, 50)).Single(x => x.Id == usd.Id).Currency);
+    }
+
+    [Fact]
+    public async Task Totals_are_per_currency_and_profit_is_AED_only_with_no_conversion()
+    {
+        var a = await Item("A"); var s = await Party("S", PartyType.Supplier); var c = await Party("C", PartyType.Customer);
+        var from = new DateOnly(2026, 11, 1); var to = new DateOnly(2026, 11, 30);
+        await Make(InvoiceType.Purchase, s.Id, "2026-11-01", (a.Id, 100, 2));                    // AED cost 2 per unit
+        await Make(InvoiceType.Sale, c.Id, "2026-11-02", (a.Id, 10, 5));                          // AED sale: revenue 50, cost 20
+        var usdSale = await MakeIn("USD", InvoiceType.Sale, c.Id, "2026-11-03", (a.Id, 10, 7));  // USD sale: 70 USD
+        var p = await _profit.GetAsync(from, to);
+        Assert.Equal(50m, p.Revenue); Assert.Equal(20m, p.Cost); Assert.Equal(30m, p.Profit);   // the USD sale is not in AED profit
+        Assert.Equal(1, p.OtherCurrencySales); Assert.Equal(1, p.KnownSales);
+        Assert.Equal(80, await Bal(a.Id));                                                       // but its stock still went out
+
+        var rk = await _rank.RankingAsync(InvoiceType.Sale, from, to, "value", 10);              // default currency AED
+        Assert.Equal("AED", rk.Currency); Assert.Equal(50m, rk.GrandTotalAed); Assert.Single(rk.Rows);
+        Assert.Equal(new[] { "AED", "USD" }, rk.Totals.Select(x => x.Currency).ToArray());
+        Assert.Equal(70m, rk.Totals.Single(x => x.Currency == "USD").Total);
+        var rku = await _rank.RankingAsync(InvoiceType.Sale, from, to, "value", 10, "usd");
+        Assert.Equal(70m, rku.GrandTotalAed); Assert.Equal(70m, rku.Rows.Single().TotalAed);
+    }
+
+    [Fact]
+    public async Task A_purchase_in_another_currency_makes_the_cost_unknown_not_converted()
+    {
+        var a = await Item("A"); var s = await Party("S", PartyType.Supplier); var c = await Party("C", PartyType.Customer);
+        var from = new DateOnly(2026, 11, 1); var to = new DateOnly(2026, 11, 30);
+        await MakeIn("USD", InvoiceType.Purchase, s.Id, "2026-11-01", (a.Id, 100, 2));           // bought in USD
+        await Make(InvoiceType.Sale, c.Id, "2026-11-02", (a.Id, 10, 5));                          // sold in AED
+        var p = await _profit.GetAsync(from, to);
+        Assert.Equal(0m, p.Revenue); Assert.Equal(0m, p.Profit);                                 // never 2 USD treated as 2 AED
+        Assert.Equal(1, p.UnknownSales); Assert.Equal(50m, p.UnknownRevenue);
+        var m = await _db.StockMovements.SingleAsync(x => x.Source == MovementSource.Purchase);
+        Assert.Null(m.UnitCost);
+        var ex = new ExpenseService(_db, TestAudit.For(_db));
+        await Make(InvoiceType.Purchase, s.Id, "2026-11-04", (a.Id, 5, 10));
+        var r = await ex.ListAsync(from, to);
+        Assert.Equal(50m, r.PurchasesTotal);                                                      // AED only
+        Assert.Equal(new[] { "AED", "USD" }, r.PurchasesTotals.Select(x => x.Currency).ToArray());
+        Assert.Equal(200m, r.PurchasesTotals.Single(x => x.Currency == "USD").Total);
+    }
+
     [Fact]
     public async Task A_hidden_item_is_not_in_the_stock_report_but_its_movements_and_profit_stay()
     {

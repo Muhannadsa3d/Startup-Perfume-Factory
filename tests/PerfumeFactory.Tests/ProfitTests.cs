@@ -39,6 +39,41 @@ public class ProfitTests : IDisposable
         Assert.Equal(600m, r.Revenue); Assert.Equal(500m, r.Cost); Assert.Equal(100m, r.Profit); Assert.Equal(1, r.KnownSales); Assert.Equal(0, r.UnknownSales);
     }
 
+    private Task<InvoiceResponse> InvC(InvoiceType t, int party, DateOnly d, int item, decimal q, decimal total, string cur)
+        => _inv.CreateAsync(new CreateInvoiceRequest { Type = t, PartyId = party, InvoiceDate = d, Currency = cur, Lines = { new InvoiceLineRequest { ItemId = item, Quantity = q, UnitPrice = Math.Round(total / q, 8), ExpectedLineTotal = total } } });
+
+    [Fact]
+    public async Task Profit_in_a_chosen_currency_uses_the_given_rates_and_never_guesses_a_missing_one()
+    {
+        var (s, c) = await Parties(); var it = await Item("CT");
+        await Inv(InvoiceType.Purchase, s, D1, it.Id, 20, 500);               // 500 AED
+        await InvC(InvoiceType.Sale, c, D2, it.Id, 10, 200, "USD");           // 200 USD, cost 250 AED
+        // no rate for USD: the USD sale is left out
+        var r0 = await _profit.GetAsync(M0, M1);
+        Assert.Equal("AED", r0.ReportCurrency); Assert.Equal(0m, r0.Profit); Assert.Equal(1, r0.OtherCurrencySales); Assert.Contains("USD", r0.MissingRates);
+        // 1 USD = 3.67 AED: revenue 734, cost 250, profit 484 AED
+        var r1 = await _profit.GetAsync(M0, M1, "AED", new Dictionary<string, decimal> { ["USD"] = 3.67m });
+        Assert.Equal(734m, r1.Revenue); Assert.Equal(250m, r1.Cost); Assert.Equal(484m, r1.Profit); Assert.Empty(r1.MissingRates); Assert.Equal(0, r1.OtherCurrencySales);
+        // reporting in USD with 1 AED = 0.25 USD: revenue 200, cost 62.5, profit 137.5 USD
+        var r2 = await _profit.GetAsync(M0, M1, "USD", new Dictionary<string, decimal> { ["AED"] = 0.25m });
+        Assert.Equal("USD", r2.ReportCurrency); Assert.Equal(200m, r2.Revenue); Assert.Equal(62.5m, r2.Cost); Assert.Equal(137.5m, r2.Profit); Assert.Equal(0.25m, r2.BaseRate);
+        // reporting in USD with no AED rate: the AED cost is unknown, so the sale is not counted as profit
+        var r3 = await _profit.GetAsync(M0, M1, "USD", new Dictionary<string, decimal>());
+        Assert.Equal(0m, r3.Profit); Assert.Equal(1, r3.UnknownSales); Assert.Contains("AED", r3.MissingRates);
+    }
+
+    [Fact]
+    public async Task A_purchase_in_another_currency_gets_a_known_cost_once_its_rate_is_given()
+    {
+        var (s, c) = await Parties(); var it = await Item("CT");
+        await InvC(InvoiceType.Purchase, s, D1, it.Id, 10, 100, "USD");       // 10 per kg in USD
+        await Inv(InvoiceType.Sale, c, D2, it.Id, 10, 500);                   // 500 AED
+        var r0 = await _profit.GetAsync(M0, M1);
+        Assert.Equal(1, r0.UnknownSales); Assert.Equal(0m, r0.Profit);       // unchanged rule: no rate, unknown cost
+        var r1 = await _profit.GetAsync(M0, M1, "AED", new Dictionary<string, decimal> { ["USD"] = 3.67m });
+        Assert.Equal(500m, r1.Revenue); Assert.Equal(367m, r1.Cost); Assert.Equal(133m, r1.Profit);
+    }
+
     [Fact]
     public async Task Opening_stock_with_total_price_is_known_and_partial_sale_uses_the_average()
     {

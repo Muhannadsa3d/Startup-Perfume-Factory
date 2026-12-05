@@ -181,19 +181,20 @@ public class StockService
         var rows = await query.OrderByDescending(m => m.MovementDate).ThenByDescending(m => m.Id).Take(take).ToListAsync();
         // Movements that came from an invoice show the invoice number and the supplier or customer.
         var lineIds = rows.Where(m => m.InvoiceLineId != null).Select(m => m.InvoiceLineId!.Value).Distinct().ToList();
-        var links = lineIds.Count == 0 ? new Dictionary<int, (string Number, string Party, decimal Price)>()
+        var links = lineIds.Count == 0 ? new Dictionary<int, (string Number, string Party, decimal Price, string Cur)>()
             : (await (from l in _db.InvoiceLines.AsNoTracking()
                       where lineIds.Contains(l.Id)
                       join i in _db.Invoices on l.InvoiceId equals i.Id
                       join p in _db.Parties on i.PartyId equals p.Id
-                      select new { l.Id, i.Number, PartyName = p.Name, l.UnitPrice }).ToListAsync())
-              .ToDictionary(x => x.Id, x => (x.Number, x.PartyName, x.UnitPrice));
+                      select new { l.Id, i.Number, PartyName = p.Name, l.UnitPrice, i.Currency }).ToListAsync())
+              .ToDictionary(x => x.Id, x => (x.Number, x.PartyName, x.UnitPrice, x.Currency));
         return rows.Select(m => new MovementResponse
         {
             Id = m.Id, ItemId = m.ItemId, ItemCode = m.Item!.Code, Type = m.Type, Source = m.Source, Manual = IsManual(m),
             Quantity = m.Quantity, UnitCost = m.UnitCost, MovementDate = m.MovementDate, Note = m.Note,
             InvoiceNumber = m.InvoiceLineId != null && links.TryGetValue(m.InvoiceLineId.Value, out var lk) ? lk.Item1 : null,
             PartyName = m.InvoiceLineId != null && links.TryGetValue(m.InvoiceLineId.Value, out var lk2) ? lk2.Item2 : null,
+            Currency = m.InvoiceLineId != null && links.TryGetValue(m.InvoiceLineId.Value, out var lk4) ? lk4.Item4 : null,
             UnitPrice = m.InvoiceLineId != null && links.TryGetValue(m.InvoiceLineId.Value, out var lk3) ? lk3.Item3 : m.UnitCost
         }).ToList();
     }

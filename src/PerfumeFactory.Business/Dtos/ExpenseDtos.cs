@@ -31,7 +31,10 @@ public class ExpenseListResponse
     public decimal Total { get; set; }
     /// <summary>Purchase invoices dated in the period (cancelled ones excluded), by invoice amount. Shown next to expenses, never added into Total.</summary>
     public List<PurchaseRow> Purchases { get; set; } = new();
+    /// <summary>Purchases in AED only (the same currency as expenses).</summary>
     public decimal PurchasesTotal { get; set; }
+    /// <summary>Purchases per currency, no conversion.</summary>
+    public List<CurrencyTotal> PurchasesTotals { get; set; } = new();
 }
 
 public class PurchaseRow
@@ -42,4 +45,5 @@ public class PurchaseRow
     public string PartyName { get; set; } = "";
     public decimal Amount { get; set; }
     public decimal Paid { get; set; }
+    public string Currency { get; set; } = "AED";
 }

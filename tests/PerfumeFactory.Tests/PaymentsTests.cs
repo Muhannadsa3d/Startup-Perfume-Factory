@@ -39,6 +39,24 @@ public class PaymentsTests : IDisposable
         await Assert.ThrowsAsync<BusinessRuleException>(() => Sale("  ", it, 1, 10));
     }
     [Fact]
+    public async Task Payment_amount_can_be_edited_within_the_invoice_total()
+    {
+        var it = await Item(); var inv = await Sale("C", it, 2, 100);   // total 100
+        var r = await _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 50, PaymentDate = D2 });
+        var pid = r.Payments.Single().Id;
+        r = await _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 30, PaymentDate = D2, ConfirmsBalance = true });
+        Assert.Equal(80m, r.PaidRecorded); Assert.Equal(20m, r.Remaining);
+        r = await _pay.UpdatePaymentAsync(pid, new AddPaymentRequest { Amount = 60, PaymentDate = D2, Note = "تاني" });
+        Assert.Equal(90m, r.PaidRecorded); Assert.Equal(10m, r.Remaining); Assert.Equal(2, r.Payments.Count);
+        Assert.Equal("تاني", r.Payments.Single(x => x.Id == pid).Note);
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _pay.UpdatePaymentAsync(pid, new AddPaymentRequest { Amount = 71, PaymentDate = D2 }));   // 71 + 30 > 100
+        r = await _pay.UpdatePaymentAsync(pid, new AddPaymentRequest { Amount = 70, PaymentDate = D2 });
+        Assert.Equal(0m, r.Remaining);
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _pay.UpdatePaymentAsync(pid, new AddPaymentRequest { Amount = 0, PaymentDate = D2 }));
+        await _pay.CancelPaymentAsync(pid, "x");
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _pay.UpdatePaymentAsync(pid, new AddPaymentRequest { Amount = 10, PaymentDate = D2 }));   // cancelled
+    }
+    [Fact]
     public async Task Failed_invoice_does_not_leave_a_new_party()
     {
         var it = await Item(5, 50);

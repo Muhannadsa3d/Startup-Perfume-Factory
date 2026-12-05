@@ -69,6 +69,7 @@ public class AppDbContext : DbContext
         {
             e.HasIndex(x => x.Number).IsUnique();
             e.Property(x => x.Number).HasMaxLength(30);
+            e.Property(x => x.Currency).HasMaxLength(3).HasDefaultValue("AED");
             e.Property(x => x.Type).HasConversion<string>().HasMaxLength(10);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(10);
         });

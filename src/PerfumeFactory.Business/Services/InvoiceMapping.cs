@@ -29,7 +29,7 @@ public static class InvoiceMapping
         var partyName = await _db.Parties.AsNoTracking().Where(p => p.Id == inv.PartyId).Select(p => p.Name).FirstOrDefaultAsync();
         return new
         {
-            inv.Number, inv.Type, inv.Status, Party = partyName, inv.InvoiceDate, inv.Notes,
+            inv.Number, inv.Type, inv.Status, inv.Currency, Party = partyName, inv.InvoiceDate, inv.Notes,
             Lines = lineList.Select(l => new { Item = codes.GetValueOrDefault(l.ItemId), l.Quantity, l.UnitPrice }),
             Payments = payments.Select(p => new { p.Amount, p.PaymentDate, p.Note, Cancelled = p.CancelledAt != null })
         };
@@ -47,7 +47,7 @@ public static class InvoiceMapping
         return new InvoiceResponse
         {
             Id = i.Id, Number = i.Number, Type = i.Type, PartyId = i.PartyId, PartyName = i.Party?.Name ?? "", PartyCountry = i.Party?.Country, PartyPhone = i.Party?.Phone, PartyAddress = i.Party?.Address, InvoiceDate = i.InvoiceDate,
-            Status = i.Status, Notes = i.Notes, Total = total, Lines = lines,
+            Status = i.Status, Currency = i.Currency, Notes = i.Notes, Total = total, Lines = lines,
             PaidRecorded = paid, PaidBasisConfirmed = i.PaidBasisConfirmed, Remaining = i.PaidBasisConfirmed ? total - paid : null,
             Payments = i.Payments.OrderBy(p => p.Id).Select(p => new PaymentRow { Id = p.Id, Amount = p.Amount, PaymentDate = p.PaymentDate, Note = p.Note, Cancelled = p.CancelledAt != null, CancelReason = p.CancelReason }).ToList()
         };

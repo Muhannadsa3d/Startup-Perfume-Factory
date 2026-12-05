@@ -24,11 +24,12 @@ public class ExpenseService
             .OrderByDescending(i => i.InvoiceDate).ThenByDescending(i => i.Id).ToListAsync();
         var purchases = inv.Select(i => new PurchaseRow
         {
-            InvoiceId = i.Id, Number = i.Number, InvoiceDate = i.InvoiceDate, PartyName = i.Party?.Name ?? "",
+            InvoiceId = i.Id, Currency = i.Currency, Number = i.Number, InvoiceDate = i.InvoiceDate, PartyName = i.Party?.Name ?? "",
             Amount = i.Lines.Sum(l => InvoiceMapping.Line(l.Quantity, l.UnitPrice)),
             Paid = i.Payments.Where(x => x.CancelledAt == null && x.Direction == PaymentDirection.Out).Sum(x => x.Amount)
         }).ToList();
-        return new ExpenseListResponse { Rows = rows, Total = rows.Where(r => !r.Cancelled).Sum(r => r.Amount), Purchases = purchases, PurchasesTotal = purchases.Sum(x => x.Amount) };
+        return new ExpenseListResponse { Rows = rows, Total = rows.Where(r => !r.Cancelled).Sum(r => r.Amount), Purchases = purchases, PurchasesTotal = purchases.Where(x => x.Currency == Currencies.Base).Sum(x => x.Amount),
+            PurchasesTotals = purchases.GroupBy(x => x.Currency).Select(g => new CurrencyTotal { Currency = g.Key, InvoiceCount = g.Count(), Total = g.Sum(x => x.Amount) }).OrderBy(t => t.Currency == Currencies.Base ? 0 : 1).ThenBy(t => t.Currency).ToList() };
     }
 
     public async Task<List<string>> CategoriesAsync()

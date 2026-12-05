@@ -36,6 +36,19 @@ public class InvoiceServiceTests : IDisposable
         await _db.SaveChangesAsync();
         return await _items.GetAsync(_db.Items.Single(i => i.Code == code).Id);
     }
+    [Fact]
+    public async Task Purchase_without_supplier_uses_default_supplier_and_sale_still_needs_customer()
+    {
+        var item = await Item("NS1");
+        var req = new CreateInvoiceRequest { Type = InvoiceType.Purchase, PartyId = 0, PartyName = "  ", InvoiceDate = new DateOnly(2026, 11, 1), Lines = { new InvoiceLineRequest { ItemId = item.Id, Quantity = 10, UnitPrice = 1 } } };
+        var a = await _inv.CreateAsync(req);
+        var b = await _inv.CreateAsync(req);
+        Assert.Equal("بدون مورد", a.PartyName);
+        Assert.Equal(a.PartyId, b.PartyId);
+        Assert.Equal(1, await _db.Parties.CountAsync(p => p.Name == "بدون مورد"));
+        var sale = new CreateInvoiceRequest { Type = InvoiceType.Sale, PartyId = 0, PartyName = "", InvoiceDate = new DateOnly(2026, 11, 2), Lines = { new InvoiceLineRequest { ItemId = item.Id, Quantity = 1, UnitPrice = 1 } } };
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _inv.CreateAsync(sale));
+    }
     private Task<PartyResponse> Party(string name, PartyType t) => _parties.CreateAsync(new PartyRequest { Name = name, Type = t });
     private Task<InvoiceResponse> Make(InvoiceType t, int party, string date, params (int item, decimal q, decimal p)[] lines) =>
         _inv.CreateAsync(new CreateInvoiceRequest

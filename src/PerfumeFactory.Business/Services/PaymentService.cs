@@ -35,6 +35,30 @@ public class PaymentService
         return await InvoiceMapping.LoadAsync(_db, invoiceId);
     }
 
+    /// <summary>Changes the amount, date or note of an active payment on a posted invoice. The sum of active payments still cannot pass the invoice total.</summary>
+    public async Task<InvoiceResponse> UpdatePaymentAsync(int paymentId, AddPaymentRequest req)
+    {
+        if (req.Amount <= 0 || decimal.Round(req.Amount, 2) != req.Amount) throw new BusinessRuleException("The payment must be more than 0 with at most 2 decimals.");
+        if (req.PaymentDate == default) throw new BusinessRuleException("Payment date is required.");
+        var note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim();
+        if ((note?.Length ?? 0) > 300) throw new BusinessRuleException("The note is too long (300 characters at most).");
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var p = await _db.Payments.FirstOrDefaultAsync(x => x.Id == paymentId) ?? throw new NotFoundException($"Payment {paymentId} not found.");
+        if (p.InvoiceId == null) throw new BusinessRuleException("This payment is not linked to an invoice.");
+        if (p.CancelledAt != null) throw new BusinessRuleException("This payment record was cancelled and cannot be edited.");
+        var inv = await _db.Invoices.Include(i => i.Lines).Include(i => i.Payments).FirstAsync(i => i.Id == p.InvoiceId);
+        if (inv.Status != InvoiceStatus.Posted) throw new BusinessRuleException($"Invoice {inv.Number} is cancelled. Payments cannot be edited.");
+        var total = inv.Lines.Sum(l => InvoiceMapping.Line(l.Quantity, l.UnitPrice));
+        var others = inv.Payments.Where(x => x.CancelledAt == null && x.Id != paymentId).Sum(x => x.Amount);
+        if (others + req.Amount > total) throw new BusinessRuleException($"Other payments ({others}) plus {req.Amount} would be more than the invoice total ({total}).");
+        var before = new { inv.Number, p.Amount, p.PaymentDate, p.Note };
+        p.Amount = req.Amount; p.PaymentDate = req.PaymentDate; p.Note = note;
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+        await _audit.RecordAsync("Update", "Payment", paymentId, before, $"{req.Amount}");
+        return await InvoiceMapping.LoadAsync(_db, p.InvoiceId.Value);
+    }
+
     /// <summary>Marks a payment record as cancelled (entered wrongly). Kept for the trail, not counted. It does not record a refund. Once only.</summary>
     public async Task<InvoiceResponse> CancelPaymentAsync(int paymentId, string? reason)
     {

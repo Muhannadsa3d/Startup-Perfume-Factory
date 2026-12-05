@@ -64,6 +64,8 @@ public class CreateInvoiceRequest
     [StringLength(300)] public string? PartyAddress { get; set; }
     /// <summary>Unrecorded (default): nothing is known about payment. Full: paid in full. Partial: PaidAmount paid. None: the owner states that nothing was paid.</summary>
     public InvoicePaymentMode PaymentMode { get; set; } = InvoicePaymentMode.Unrecorded;
+    /// <summary>3-letter currency code for the whole invoice. Blank = AED. Fixed at creation (an edit keeps the invoice's currency).</summary>
+    [StringLength(3)] public string? Currency { get; set; }
     public decimal? PaidAmount { get; set; }
     public DateOnly InvoiceDate { get; set; }
     [StringLength(500)] public string? Notes { get; set; }
@@ -95,7 +97,9 @@ public class InvoiceResponse
     public DateOnly InvoiceDate { get; set; }
     public InvoiceStatus Status { get; set; }
     public string? Notes { get; set; }
-    /// <summary>Invoice total in AED (all invoices are in AED).</summary>
+    /// <summary>The invoice's currency code. Total, payments and remaining are in this currency.</summary>
+    public string Currency { get; set; } = "AED";
+    /// <summary>Invoice total in its own currency.</summary>
     public decimal Total { get; set; }
     /// <summary>Sum of active (not cancelled) recorded payments.</summary>
     public decimal PaidRecorded { get; set; }
@@ -144,8 +148,14 @@ public class PartyRankingResponse
     public DateOnly To { get; set; }
     public string By { get; set; } = "value";
     public decimal GrandTotalAed { get; set; }
+    /// <summary>The currency of the rows and of GrandTotalAed (the ranking is per currency, never mixed).</summary>
+    public string Currency { get; set; } = "AED";
+    /// <summary>The period total of every currency (all posted invoices of the type), one line each. No conversion.</summary>
+    public List<CurrencyTotal> Totals { get; set; } = new();
     public List<PartyRankingRow> Rows { get; set; } = new();
 }
+
+public class CurrencyTotal { public string Currency { get; set; } = ""; public decimal Total { get; set; } public int InvoiceCount { get; set; } }
 
 public class ProfitWarning { public string ItemCode { get; set; } = ""; public List<string> Reasons { get; set; } = new(); }
 
@@ -158,6 +168,8 @@ public class ProfitResponse
     public decimal Cost { get; set; }
     public decimal Profit { get; set; }
     public int KnownSales { get; set; }
+    /// <summary>Sales invoiced in a currency other than AED: left out of revenue and profit (no conversion).</summary>
+    public int OtherCurrencySales { get; set; }
     /// <summary>Sales that used stock with no known price (or more stock than was recorded): not counted in profit.</summary>
     public decimal UnknownRevenue { get; set; }
     public int UnknownSales { get; set; }
@@ -168,6 +180,12 @@ public class ProfitResponse
     /// <summary>Waste or loss entries whose cost is not known (not in WasteCost).</summary>
     public int WasteUnknown { get; set; }
     public List<ProfitWarning> Warnings { get; set; } = new();
+    /// <summary>Currency of Revenue, Cost, Profit and WasteCost (AED unless the owner chose another).</summary>
+    public string ReportCurrency { get; set; } = "AED";
+    /// <summary>Currencies that were needed but had no rate: their sales are left out and their costs are unknown.</summary>
+    public List<string> MissingRates { get; set; } = new();
+    /// <summary>Rate of AED into the reporting currency (to convert the AED expenses), null when none was given or the reporting currency is AED.</summary>
+    public decimal? BaseRate { get; set; }
 }
 
 public class InvoiceDeleteNegative

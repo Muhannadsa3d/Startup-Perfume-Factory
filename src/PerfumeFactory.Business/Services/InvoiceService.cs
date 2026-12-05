@@ -39,7 +39,7 @@ public class InvoiceService
         var inv = new Invoice
         {
             Number = await NextNumberAsync(req.Type, req.InvoiceDate.Year), Type = req.Type, PartyId = party.Id,
-            InvoiceDate = req.InvoiceDate, Status = InvoiceStatus.Posted, PaidBasisConfirmed = req.PaymentMode != InvoicePaymentMode.Unrecorded,
+            InvoiceDate = req.InvoiceDate, Status = InvoiceStatus.Posted, Currency = Currencies.Normalize(req.Currency), PaidBasisConfirmed = req.PaymentMode != InvoicePaymentMode.Unrecorded,
             Notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim()
         };
         for (var k = 0; k < req.Lines.Count; k++) { var l = req.Lines[k]; inv.Lines.Add(new InvoiceLine { ItemId = lineItemIds[k], Quantity = l.Quantity, UnitPrice = l.UnitPrice }); }
@@ -70,8 +70,8 @@ public class InvoiceService
             {
                 ItemId = l.ItemId, Type = isPurchase ? MovementType.In : MovementType.Out,
                 Source = isPurchase ? MovementSource.Purchase : MovementSource.Sale, Quantity = l.Quantity,
-                // A priced purchase records its unit price (AED) as the known cost. A zero price is unknown, not zero.
-                UnitCost = isPurchase && l.UnitPrice > 0 ? l.UnitPrice : null,
+                // A priced AED purchase records its unit price as the known cost. A zero price, or a price in another currency, is an unknown cost (never converted).
+                UnitCost = isPurchase && l.UnitPrice > 0 && inv.Currency == Currencies.Base ? l.UnitPrice : null,
                 MovementDate = inv.InvoiceDate, Note = "فاتورة " + inv.Number,
                 UnitLabel = req.Lines[li].UnitLabel
             }, l.Id, false);
@@ -116,7 +116,8 @@ public class InvoiceService
         else
         {
             var nm = (req.PartyName ?? "").Trim();
-            if (nm.Length == 0) throw new BusinessRuleException(req.Type == InvoiceType.Sale ? "Write the customer name." : "Write the supplier name.");
+            if (nm.Length == 0 && req.Type == InvoiceType.Sale) throw new BusinessRuleException("Write the customer name.");
+            if (nm.Length == 0) nm = "بدون مورد";   // a purchase does not need a supplier: it goes under this default supplier
             var key = nm.ToLower();
             var found = (await _db.Parties.Where(p => p.Name.ToLower() == key).ToListAsync()).OrderByDescending(p => p.IsActive).ThenBy(p => p.Id).FirstOrDefault(p => p.IsActive);
             party = found
@@ -258,7 +259,7 @@ public class InvoiceService
                 {
                     ItemId = l.ItemId, Type = isPurchase ? MovementType.In : MovementType.Out,
                     Source = isPurchase ? MovementSource.Purchase : MovementSource.Sale, Quantity = l.Quantity,
-                    UnitCost = isPurchase && l.UnitPrice > 0 ? l.UnitPrice : null,
+                    UnitCost = isPurchase && l.UnitPrice > 0 && inv.Currency == Currencies.Base ? l.UnitPrice : null,
                     MovementDate = inv.InvoiceDate, Note = "فاتورة " + inv.Number, UnitLabel = req.Lines[li].UnitLabel
                 }, l.Id, false);
             }

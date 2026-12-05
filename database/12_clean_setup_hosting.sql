@@ -4,7 +4,7 @@
    One single batch on purpose (no GO, no USE): the GUARD below stops the whole script before anything is created.
    GUARD refuses to run on: a system database, a database that already has tables (not empty), or the names PerfumeFactoryDb / PerfumeFactoryDb_Test.
    If anything fails the whole script is rolled back (XACT_ABORT + one transaction), so you can fix and run it again.
-   NOT TESTED on SQL Server by the author (no SQL Server was available): it is the repo's scripts 01, 02, 04, 11 and 13 joined; see HANDOVER-AR.md. */
+   NOT TESTED on SQL Server by the author (no SQL Server was available): it is the repo's scripts 01, 02, 04, 11 and 13 joined (script 14, the invoice currency column, is already included); see HANDOVER-AR.md. */
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 IF DB_NAME() IN (N'master', N'model', N'msdb', N'tempdb')
@@ -53,6 +53,7 @@ CREATE TABLE dbo.Invoices (
     PartyId     INT           NOT NULL CONSTRAINT FK_Invoices_Parties REFERENCES dbo.Parties(Id),
     InvoiceDate DATE          NOT NULL,
     Status      NVARCHAR(10)  NOT NULL CONSTRAINT DF_Invoices_Status DEFAULT N''Draft'', -- Draft | Posted | Cancelled
+    Currency    NVARCHAR(3)   NOT NULL CONSTRAINT DF_Invoices_Currency DEFAULT N''AED'',
     Notes       NVARCHAR(500) NULL,
     CreatedAt   DATETIME2(0)  NOT NULL CONSTRAINT DF_Invoices_CreatedAt DEFAULT SYSUTCDATETIME(),
     PaidBasisConfirmed BIT NOT NULL CONSTRAINT DF_Invoices_PaidBasisConfirmed DEFAULT 0,

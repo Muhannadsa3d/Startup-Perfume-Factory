@@ -38,6 +38,8 @@ public class Invoice
     public Party? Party { get; set; }
     public DateOnly InvoiceDate { get; set; }
     public InvoiceStatus Status { get; set; } = InvoiceStatus.Draft;
+    /// <summary>3-letter currency code of every amount on this invoice and its payments. AED = the base currency. No conversion anywhere.</summary>
+    public string Currency { get; set; } = "AED";
     public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     /// <summary>True when the owner stated the payment position (full, part or none) so Remaining can be shown. False = payments not confirmed (old invoices, or "not recorded").</summary>

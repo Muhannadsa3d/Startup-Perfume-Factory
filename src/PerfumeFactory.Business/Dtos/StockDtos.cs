@@ -35,6 +35,8 @@ public class MovementResponse
     /// <summary>Set when the movement came from an invoice (purchase or sale).</summary>
     public string? InvoiceNumber { get; set; }
     public string? PartyName { get; set; }
+    /// <summary>Currency of the invoice behind this movement (null for a movement with no invoice: its cost is in AED).</summary>
+    public string? Currency { get; set; }
     /// <summary>Price per unit: the invoice line price for invoice movements, otherwise the recorded cost.</summary>
     public decimal? UnitPrice { get; set; }
     public decimal? Total => UnitPrice is null ? null : Math.Round(Math.Abs(Quantity) * UnitPrice.Value, 2);
