@@ -18,6 +18,10 @@ public class ItemsController : ControllerBase
     public async Task<ActionResult<List<ItemResponse>>> List(bool includeInactive = false, ItemKind? kind = null, bool lowOnly = false)
         => await _items.ListAsync(includeInactive, kind, lowOnly);
 
+    /// <summary>Unit names he has typed, for the quantity suggestions. Most used first; typing a new one stays allowed.</summary>
+    [HttpGet("units")]
+    public async Task<ActionResult<List<string>>> Units() => await _items.GetUnitsAsync();
+
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ItemResponse>> Get(int id)
     {

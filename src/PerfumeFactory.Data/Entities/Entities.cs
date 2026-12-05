@@ -57,6 +57,8 @@ public class InvoiceLine
     public Item? Item { get; set; }
     public decimal Quantity { get; set; }
     public decimal UnitPrice { get; set; }
+    /// <summary>The unit word typed with the quantity on this line, kept exactly as typed (null when he typed a bare number).</summary>
+    public string? UnitLabel { get; set; }
     public decimal LineTotal { get; private set; }     // computed column in the database
 }
 
@@ -68,6 +70,8 @@ public class StockMovement
     public MovementType Type { get; set; }
     public MovementSource Source { get; set; }
     public decimal Quantity { get; set; }               // In/Out > 0; Adjustment may be negative
+    /// <summary>The unit word typed with the quantity, kept exactly as typed (null when he typed a bare number).</summary>
+    public string? UnitLabel { get; set; }
     public decimal? UnitCost { get; set; }              // recorded cost, not derived from purchase price in v1
     public DateOnly MovementDate { get; set; }
     public int? InvoiceLineId { get; set; }

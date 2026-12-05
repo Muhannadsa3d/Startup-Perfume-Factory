@@ -32,6 +32,8 @@ public class AppDbContext : DbContext
             e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.MinStock).HasPrecision(18, 3);
         });
+        b.Entity<InvoiceLine>(e => e.Property(x => x.UnitLabel).HasMaxLength(30));
+        b.Entity<StockMovement>(e => e.Property(x => x.UnitLabel).HasMaxLength(30));
         b.Entity<Price>(e =>
         {
             e.ToTable("Prices");

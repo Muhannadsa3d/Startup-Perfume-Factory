@@ -39,7 +39,7 @@ public static class InvoiceMapping
     {
         var lines = i.Lines.OrderBy(l => l.Id).Select(l => new InvoiceLineResponse
         {
-            ItemId = l.ItemId, ItemCode = l.Item?.Code ?? "", ItemName = l.Item?.Name ?? "", Unit = l.Item?.Unit ?? "", UnitLabel = l.Item?.UnitLabel,
+            ItemId = l.ItemId, ItemCode = l.Item?.Code ?? "", ItemName = l.Item?.Name ?? "", Unit = l.Item?.Unit ?? "", UnitLabel = l.UnitLabel ?? l.Item?.UnitLabel,
             Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineTotal = Line(l.Quantity, l.UnitPrice)
         }).ToList();
         var total = lines.Sum(l => l.LineTotal);

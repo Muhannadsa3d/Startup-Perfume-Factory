@@ -57,16 +57,15 @@ public class StockService
                    ?? throw new NotFoundException($"Item {req.ItemId} not found.");
         if (!item.IsActive && !allowInactive) throw new BusinessRuleException($"Item '{item.Code}' is inactive.");
 
+        string? rowUnit = null;
         if (req.UnitLabel != null)
         {
             var label = ItemService.CleanLabel(req.UnitLabel);
             if (label != null)
             {
-                if (item.Unit != "pcs") throw new BusinessRuleException($"'{item.Code}' is measured in grams. A unit name is only for pieces items.");
-                // The name can only be set or changed while the item has no movements. Old invoices and reports keep the unit they were made with.
-                if (item.UnitLabel != label && await _db.StockMovements.AnyAsync(m => m.ItemId == item.Id))
-                    throw new BusinessRuleException(ItemService.LabelLockedMessage);
-                item.UnitLabel = label;   // saved together with the movement, same transaction; the item stays pieces, no conversion
+                rowUnit = label;   // the word he typed is kept on the movement itself, as it is
+                // The item's own unit name is only set while it has no movements. A later unit word is kept on the row and never blocks the quantity.
+                if (item.Unit == "pcs" && !await _db.StockMovements.AnyAsync(m => m.ItemId == item.Id)) item.UnitLabel = label;
             }
         }
         var balance = await GetBalanceAsync(item.Id);
@@ -97,7 +96,7 @@ public class StockService
         var movement = new StockMovement
         {
             ItemId = item.Id, Type = req.Type, Source = req.Source, Quantity = req.Quantity,
-            UnitCost = unitCost, MovementDate = req.MovementDate, Note = req.Note?.Trim(), InvoiceLineId = invoiceLineId
+            UnitCost = unitCost, MovementDate = req.MovementDate, Note = req.Note?.Trim(), InvoiceLineId = invoiceLineId, UnitLabel = rowUnit
         };
         _db.StockMovements.Add(movement);
         await _db.SaveChangesAsync();

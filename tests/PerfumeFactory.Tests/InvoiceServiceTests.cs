@@ -234,12 +234,15 @@ public class InvoiceServiceTests : IDisposable
         await _inv.CreateAsync(new CreateInvoiceRequest { Type = InvoiceType.Purchase, PartyId = sup.Id, InvoiceDate = new DateOnly(2026, 11, 1),
             Lines = { new InvoiceLineRequest { ItemId = it.Id, Quantity = 10, UnitPrice = 2, UnitLabel = "عبوة" } } });
         var before = _db.Invoices.Count(); var mv = _db.StockMovements.Count();
-        // different name through a new invoice: refused, nothing saved
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _inv.CreateAsync(new CreateInvoiceRequest { Type = InvoiceType.Purchase, PartyId = sup.Id, InvoiceDate = new DateOnly(2026, 11, 2),
-            Lines = { new InvoiceLineRequest { ItemId = it.Id, Quantity = 1, UnitPrice = 2, UnitLabel = "إزازة" } } }));
-        Assert.Equal(before, _db.Invoices.Count()); Assert.Equal(mv, _db.StockMovements.Count());
-        // different name through a plain movement: refused
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = it.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 1, MovementDate = new DateOnly(2026, 11, 2), UnitLabel = "علبة" }));
+        // a different word on a new invoice is kept on that line; the item keeps the name it already has and nothing is refused
+        var second = await _inv.CreateAsync(new CreateInvoiceRequest { Type = InvoiceType.Purchase, PartyId = sup.Id, InvoiceDate = new DateOnly(2026, 11, 2),
+            Lines = { new InvoiceLineRequest { ItemId = it.Id, Quantity = 1, UnitPrice = 2, UnitLabel = "إزازة" } } });
+        Assert.Equal("إزازة", second.Lines[0].UnitLabel);
+        Assert.Equal(before + 1, _db.Invoices.Count());
+        Assert.Equal("عبوة", (await _items.GetAsync(it.Id)).UnitLabel);
+        // the same through a plain movement: kept on the movement, the item keeps its name
+        await _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = it.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 1, MovementDate = new DateOnly(2026, 11, 2), UnitLabel = "علبة" });
+        Assert.Equal("عبوة", (await _items.GetAsync(it.Id)).UnitLabel);
         // different name through item edit: refused
         await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(it.Id, new UpdateItemRequest { Name = "x", MinStock = 0, IsActive = true, UnitLabel = "علبة" }));
         // clearing is also a change: refused
@@ -249,9 +252,9 @@ public class InvoiceServiceTests : IDisposable
         var legacy = await LegacyPcs("PK-OLD");
         await _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = legacy.Id, Type = MovementType.In, Source = MovementSource.OpeningBalance, Quantity = 4, MovementDate = new DateOnly(2026, 11, 1) });
         await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(legacy.Id, new UpdateItemRequest { Name = "o", MinStock = 0, IsActive = true, UnitLabel = "عبوة" }));
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = legacy.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 1, MovementDate = new DateOnly(2026, 11, 2), UnitLabel = "عبوة" }));
+        await _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = legacy.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 1, MovementDate = new DateOnly(2026, 11, 2), UnitLabel = "عبوة" });
         Assert.Null((await _items.GetAsync(legacy.Id)).UnitLabel); Assert.True((await _items.GetAsync(legacy.Id)).HasMovements);
-        Assert.Equal(4, (await _items.GetAsync(legacy.Id)).Balance);
+        Assert.Equal(5, (await _items.GetAsync(legacy.Id)).Balance);   // the extra movement with its own unit word went through
         // same name again is fine
         await _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = it.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 1, MovementDate = new DateOnly(2026, 11, 2), UnitLabel = "عبوة" });
         // an item with no movements can still be renamed
@@ -262,19 +265,19 @@ public class InvoiceServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Unit_label_is_saved_on_pieces_item_with_movement_and_refused_for_grams()
+    public async Task Unit_word_is_saved_with_the_line_and_names_the_item_while_it_has_no_movements()
     {
         var sup = await Party("S2", PartyType.Supplier); var bottle = await Item("PK-B", ItemKind.Packaging, "pcs"); var oil = await Item("RM-G");
         var r = await _inv.CreateAsync(new CreateInvoiceRequest { Type = InvoiceType.Purchase, PartyId = sup.Id, InvoiceDate = new DateOnly(2026, 11, 1),
             Lines = { new InvoiceLineRequest { ItemId = bottle.Id, Quantity = 10, UnitPrice = 2, UnitLabel = "  إزازة   كبيرة " } } });
         Assert.Equal("إزازة كبيرة", r.Lines[0].UnitLabel);
         Assert.Equal("إزازة كبيرة", (await _items.GetAsync(bottle.Id)).UnitLabel);
-        // grams item with a label: refused, nothing saved
-        var before = _db.Invoices.Count();
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _inv.CreateAsync(new CreateInvoiceRequest { Type = InvoiceType.Purchase, PartyId = sup.Id, InvoiceDate = new DateOnly(2026, 11, 1),
-            Lines = { new InvoiceLineRequest { ItemId = oil.Id, Quantity = 10, UnitPrice = 2, UnitLabel = "عبوة" } } }));
-        Assert.Equal(before, _db.Invoices.Count());
+        // grams item: the typed word is kept on the line, the item itself never takes a unit name, and nothing is refused
+        var grams = await _inv.CreateAsync(new CreateInvoiceRequest { Type = InvoiceType.Purchase, PartyId = sup.Id, InvoiceDate = new DateOnly(2026, 11, 1),
+            Lines = { new InvoiceLineRequest { ItemId = oil.Id, Quantity = 10, UnitPrice = 2, UnitLabel = "عبوة" } } });
+        Assert.Equal("عبوة", grams.Lines[0].UnitLabel);
         Assert.Null((await _items.GetAsync(oil.Id)).UnitLabel);
+        var before = _db.Invoices.Count();
         // too long: refused before anything is saved
         await Assert.ThrowsAsync<BusinessRuleException>(() => _inv.CreateAsync(new CreateInvoiceRequest { Type = InvoiceType.Purchase, PartyId = sup.Id, InvoiceDate = new DateOnly(2026, 11, 1),
             Lines = { new InvoiceLineRequest { ItemId = bottle.Id, Quantity = 1, UnitPrice = 2, UnitLabel = new string('x', 31) } } }));

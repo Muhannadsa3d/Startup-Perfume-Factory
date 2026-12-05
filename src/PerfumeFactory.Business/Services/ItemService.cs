@@ -185,6 +185,19 @@ public class ItemService
         return ToResponse(item, balance, await _db.StockMovements.AnyAsync(m => m.ItemId == id), (await CurrentPricesAsync(_db)).GetValueOrDefault(id));
     }
 
+    /// <summary>Every unit name he has used: the items' own unit names, plus the unit word kept on invoice lines and stock movements. Most used first.</summary>
+    public async Task<List<string>> GetUnitsAsync()
+    {
+        var itemUnits = await _db.Items.AsNoTracking().Where(i => i.UnitLabel != null && i.UnitLabel != "").Select(i => i.UnitLabel!).ToListAsync();
+        var lineUnits = await _db.InvoiceLines.AsNoTracking().Where(l => l.UnitLabel != null && l.UnitLabel != "").Select(l => l.UnitLabel!).ToListAsync();
+        var moveUnits = await _db.StockMovements.AsNoTracking().Where(m => m.UnitLabel != null && m.UnitLabel != "").Select(m => m.UnitLabel!).ToListAsync();
+        return itemUnits.Concat(lineUnits).Concat(moveUnits)
+            .Select(x => x.Trim()).Where(x => x.Length > 0 && x.Length <= 30)
+            .GroupBy(x => x, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+            .Select(g => g.First()).Take(60).ToList();
+    }
+
     /// <summary>Current price per stock item: the active Prices row linked to it.</summary>
     internal static async Task<Dictionary<int, Price>> CurrentPricesAsync(AppDbContext db) =>
         (await db.Prices.AsNoTracking().Where(p => p.IsActive && p.ItemId != null).OrderBy(p => p.Id).ToListAsync()).GroupBy(p => p.ItemId!.Value).ToDictionary(g => g.Key, g => g.Last());

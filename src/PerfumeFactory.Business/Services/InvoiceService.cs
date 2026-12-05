@@ -42,7 +42,7 @@ public class InvoiceService
             InvoiceDate = req.InvoiceDate, Status = InvoiceStatus.Posted, Currency = Currencies.Normalize(req.Currency), PaidBasisConfirmed = req.PaymentMode != InvoicePaymentMode.Unrecorded,
             Notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim()
         };
-        for (var k = 0; k < req.Lines.Count; k++) { var l = req.Lines[k]; inv.Lines.Add(new InvoiceLine { ItemId = lineItemIds[k], Quantity = l.Quantity, UnitPrice = l.UnitPrice }); }
+        for (var k = 0; k < req.Lines.Count; k++) { var l = req.Lines[k]; inv.Lines.Add(new InvoiceLine { ItemId = lineItemIds[k], Quantity = l.Quantity, UnitPrice = l.UnitPrice, UnitLabel = ItemService.CleanLabel(l.UnitLabel) }); }
         _db.Invoices.Add(inv);
         await _db.SaveChangesAsync();
         var paidNow = req.PaymentMode == InvoicePaymentMode.Full ? invTotal : req.PaymentMode == InvoicePaymentMode.Partial ? req.PaidAmount!.Value : 0m;
@@ -242,7 +242,7 @@ public class InvoiceService
         inv.Lines.Clear();
         inv.PartyId = party.Id; inv.Party = party; inv.InvoiceDate = req.InvoiceDate;
         inv.Notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim();
-        for (var k = 0; k < req.Lines.Count; k++) inv.Lines.Add(new InvoiceLine { ItemId = itemIds[k], Quantity = req.Lines[k].Quantity, UnitPrice = req.Lines[k].UnitPrice });
+        for (var k = 0; k < req.Lines.Count; k++) inv.Lines.Add(new InvoiceLine { ItemId = itemIds[k], Quantity = req.Lines[k].Quantity, UnitPrice = req.Lines[k].UnitPrice, UnitLabel = ItemService.CleanLabel(req.Lines[k].UnitLabel) });
         foreach (var p in inv.Payments) p.PartyId = party.Id;
         await _db.SaveChangesAsync();
         for (var k = 0; k < inv.Lines.Count; k++)
