@@ -228,7 +228,7 @@ public class StockService
             if (!has) x = new { ItemId = item.Id, Opening = 0m, In = 0m, Out = 0m, Adj = 0m };
             rows.Add(new StockReportRow
             {
-                ItemId = item.Id, Code = item.Code, Name = item.Name, Unit = item.Unit, UnitLabel = item.UnitLabel, TypeLabel = item.TypeLabel,
+                ItemId = item.Id, Code = item.Code, Name = item.Name, Unit = item.Unit, UnitLabel = item.UnitLabel,
                 Opening = x.Opening, In = x.In, Out = x.Out, Adjustments = x.Adj, Closing = x.Opening + x.In - x.Out + x.Adj
             });
         }

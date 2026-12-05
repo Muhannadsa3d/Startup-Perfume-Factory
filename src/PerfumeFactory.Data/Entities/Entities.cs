@@ -6,12 +6,12 @@ public class Item
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public ItemKind Kind { get; set; }          // drives costing: FinishedGood = recorded cost + average cost on sale. Fixed after creation.
-    /// <summary>Type name the owner types (display only). Null = old item: show the Kind name.</summary>
-    public string? TypeLabel { get; set; }
     public string Unit { get; set; } = "pcs";          // "g" or "pcs", fixed per item
     /// <summary>Name the owner types for a pieces item (bottle, container...). Display only: no conversion. Null = "قطعة".</summary>
     public string? UnitLabel { get; set; }
     public decimal MinStock { get; set; }
+    /// <summary>Currency of this item's price (the price list entry). Null = the owner never chose one: the app shows the profit currency, it is never stamped with a fixed one.</summary>
+    public string? Currency { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public List<StockMovement> Movements { get; set; } = new();

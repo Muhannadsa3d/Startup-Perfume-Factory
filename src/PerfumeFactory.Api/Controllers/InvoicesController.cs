@@ -92,18 +92,19 @@ public class InvoicesController : ControllerBase
         return await _ranking.RankingAsync(type, from, to, by, take, currency);
     }
 
-    /// <summary>Profit between two dates (FIFO). Sales with unknown cost are reported separately, never as profit.</summary>
-    [HttpGet("profit")]
-    public async Task<ActionResult<ProfitResponse>> Profit(DateOnly from, DateOnly to, string? currency = null, string? rates = null)
-    {   // rates: "USD:3.67,EUR:4" = how many units of the reporting currency each one is worth
+    /// <summary>Profit between two dates (FIFO). Sales with unknown cost are reported separately, never as profit.
+    /// The rates travel in the body: as a query string the map of every currency made the link longer than the server accepts,
+    /// so the server refused the whole request before it reached the app.</summary>
+    [HttpPost("profit")]
+    public async Task<ActionResult<ProfitResponse>> Profit(ProfitRequest request)
+    {   // rates: how many units of the reporting currency one unit of each code is worth
         var map = new Dictionary<string, decimal>();
-        foreach (var part in (rates ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var kv in request.Rates ?? new Dictionary<string, decimal>())
         {
-            var kv = part.Split(':');
-            if (kv.Length != 2 || !decimal.TryParse(kv[1], System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var v) || v <= 0 || v > 1000000)
+            if (kv.Value <= 0 || kv.Value > 1000000)
                 throw new BusinessRuleException("Rates must look like USD:3.67 and be more than 0.");
-            map[Currencies.Normalize(kv[0])] = v;
+            map[Currencies.Normalize(kv.Key)] = kv.Value;
         }
-        return await _profit.GetAsync(from, to, currency, map);
+        return await _profit.GetAsync(request.From, request.To, request.Currency, map);
     }
 }

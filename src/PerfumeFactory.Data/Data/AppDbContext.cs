@@ -29,7 +29,6 @@ public class AppDbContext : DbContext
             e.Property(x => x.Name).HasMaxLength(200);
             e.Property(x => x.Unit).HasMaxLength(5);
             e.Property(x => x.UnitLabel).HasMaxLength(30);
-            e.Property(x => x.TypeLabel).HasMaxLength(30);
             e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.MinStock).HasPrecision(18, 3);
         });

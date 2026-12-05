@@ -30,7 +30,6 @@ public class NewItemRequest
     [StringLength(200)] public string Name { get; set; } = "";
     /// <summary>Required. The unit as the owner types it (kg, bottle...).</summary>
     [StringLength(30)] public string? UnitLabel { get; set; }
-    [StringLength(30)] public string? TypeLabel { get; set; }
     /// <summary>Optional. Blank = the next free IT-0001 style code.</summary>
     [StringLength(30)] public string? Code { get; set; }
 }
@@ -214,4 +213,16 @@ public class PartyDeleteResult
     public string Name { get; set; } = "";
     /// <summary>True = the row was removed. False = it has invoices, so it is hidden and the invoices keep the name.</summary>
     public bool Removed { get; set; }
+}
+
+/// <summary>Body of the profit call. The rates travel here, not in the URL: the map of every currency made the
+/// query string longer than the server accepts, so the request was refused before it ever reached the app.</summary>
+public class ProfitRequest
+{
+    public DateOnly From { get; set; }
+    public DateOnly To { get; set; }
+    /// <summary>Reporting currency. Blank = AED.</summary>
+    public string? Currency { get; set; }
+    /// <summary>How many units of the reporting currency one unit of each code is worth. A missing code means no rate: never guessed.</summary>
+    public Dictionary<string, decimal>? Rates { get; set; }
 }

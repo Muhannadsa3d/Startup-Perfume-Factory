@@ -64,18 +64,18 @@ public class InvoiceServiceTests : IDisposable
             Lines = { new InvoiceLineRequest { ItemId = item, Quantity = q, UnitPrice = p, ExpectedLineTotal = expected } }
         });
 
-    private CreateInvoiceRequest NewItemPurchase(string name, string? unit, decimal q = 5, decimal p = 40, string? code = null, string? type = null, int partyId = 0) =>
+    private CreateInvoiceRequest NewItemPurchase(string name, string? unit, decimal q = 5, decimal p = 40, string? code = null, int partyId = 0) =>
         new() { Type = InvoiceType.Purchase, PartyId = partyId, PartyName = partyId == 0 ? "مورد جديد" : null, InvoiceDate = new DateOnly(2026, 11, 1),
-                Lines = { new InvoiceLineRequest { NewItem = new NewItemRequest { Name = name, UnitLabel = unit, Code = code, TypeLabel = type }, Quantity = q, UnitPrice = p } } };
+                Lines = { new InvoiceLineRequest { NewItem = new NewItemRequest { Name = name, UnitLabel = unit, Code = code }, Quantity = q, UnitPrice = p } } };
 
     [Fact]
     public async Task Purchase_creates_a_typed_new_item_with_auto_code_and_stock_from_the_line_only()
     {
-        var r = await _inv.CreateAsync(NewItemPurchase("  زيت   جديد ", "كيلو", 5, 40, type: "خامة"));
+        var r = await _inv.CreateAsync(NewItemPurchase("  زيت   جديد ", "كيلو", 5, 40));
         var item = _db.Items.Single();
         Assert.Equal("IT-0001", item.Code);
         Assert.Equal("زيت جديد", item.Name);
-        Assert.Equal("pcs", item.Unit); Assert.Equal("كيلو", item.UnitLabel); Assert.Equal("خامة", item.TypeLabel);
+        Assert.Equal("pcs", item.Unit); Assert.Equal("كيلو", item.UnitLabel);
         Assert.Equal(item.Id, r.Lines.Single().ItemId);
         Assert.Equal(5m, await _stock.GetBalanceAsync(item.Id));
         Assert.Single(_db.StockMovements);            // no opening-balance movement
@@ -207,25 +207,24 @@ public class InvoiceServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Type_name_is_display_only_and_finished_good_costing_follows_the_checkbox_not_the_name()
+    public async Task Finished_good_costing_follows_the_kind_not_a_typed_name()
     {
         var sup = await Party("S4", PartyType.Supplier); var cust = await Party("C4", PartyType.Customer);
-        // owner types a free name but does NOT tick finished product: Kind stays non-finished, no cost rules
-        var a = await _items.CreateAsync(new CreateItemRequest { Code = "TY-1", Name = "a", Kind = ItemKind.RawMaterial, Unit = "pcs", UnitLabel = "علبة", TypeLabel = "منتج جاهز" });
-        Assert.Equal("منتج جاهز", a.TypeLabel); Assert.Equal(ItemKind.RawMaterial, a.Kind);
+        // a raw material: no cost rules
+        var a = await _items.CreateAsync(new CreateItemRequest { Code = "TY-1", Name = "a", Kind = ItemKind.RawMaterial, Unit = "pcs", UnitLabel = "علبة" });
+        Assert.Equal(ItemKind.RawMaterial, a.Kind);
         await _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = a.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 3, MovementDate = new DateOnly(2026, 11, 1) }); // no cost needed
-        // ticked: Kind FinishedGood, cost required for a direct In, average cost used on sale
-        var b = await _items.CreateAsync(new CreateItemRequest { Code = "TY-2", Name = "b", Kind = ItemKind.FinishedGood, Unit = "pcs", UnitLabel = "زجاجة", TypeLabel = "عطر" });
+        // a finished product: cost required for a direct In, average cost used on sale
+        var b = await _items.CreateAsync(new CreateItemRequest { Code = "TY-2", Name = "b", Kind = ItemKind.FinishedGood, Unit = "pcs", UnitLabel = "زجاجة" });
         await Assert.ThrowsAsync<BusinessRuleException>(() => _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = b.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 3, MovementDate = new DateOnly(2026, 11, 1) }));
         await Make(InvoiceType.Purchase, sup.Id, "2026-11-01", (b.Id, 4m, 10m));
         await Make(InvoiceType.Sale, cust.Id, "2026-11-02", (b.Id, 1m, 30m));
         Assert.Equal(10m, _db.StockMovements.First(m => m.ItemId == b.Id && m.Source == MovementSource.Sale).UnitCost);
-        // old item (no type name) still reports its Kind; renaming the type changes display only
+        // an item with no type name of its own still reports its Kind, and editing it keeps the Kind
         var old = await Item("TY-OLD", ItemKind.Packaging, "pcs");
-        Assert.Null(old.TypeLabel); Assert.Equal(ItemKind.Packaging, old.Kind);
-        var upd = await _items.UpdateAsync(old.Id, new UpdateItemRequest { Name = "x", MinStock = 0, IsActive = true, TypeLabel = "علبة هدايا" });
-        Assert.Equal("علبة هدايا", upd.TypeLabel); Assert.Equal(ItemKind.Packaging, upd.Kind);
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(old.Id, new UpdateItemRequest { Name = "x", MinStock = 0, IsActive = true, TypeLabel = new string('x', 31) }));
+        Assert.Equal(ItemKind.Packaging, old.Kind);
+        var upd = await _items.UpdateAsync(old.Id, new UpdateItemRequest { Name = "x", MinStock = 0, IsActive = true });
+        Assert.Equal(ItemKind.Packaging, upd.Kind);
     }
 
     [Fact]

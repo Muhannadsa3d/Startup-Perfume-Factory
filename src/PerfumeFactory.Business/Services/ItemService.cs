@@ -51,6 +51,16 @@ public class ItemService
         return t;
     }
 
+    /// <summary>Blank = the owner chose no currency (null, never a fixed one). Otherwise exactly 3 letters, saved in capitals.</summary>
+    internal static string? CleanCurrency(string? raw)
+    {
+        var c = (raw ?? "").Trim().ToUpperInvariant();
+        if (c.Length == 0) return null;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(c, "^[A-Z]{3}$"))
+            throw new BusinessRuleException("Currency code must be 3 English letters (for example AED or USD).");
+        return c;
+    }
+
     public async Task<ItemResponse> CreateAsync(CreateItemRequest req)
     {
         var code = req.Code.Trim();
@@ -85,7 +95,7 @@ public class ItemService
             if (req.Kind == ItemKind.FinishedGood && cost is null)
                 throw new BusinessRuleException("Opening unit cost is required for a finished product with opening quantity. Nothing was saved.");
         }
-        var item = new Item { Code = code, Name = name, Kind = req.Kind, Unit = unit, MinStock = req.MinStock, UnitLabel = label, TypeLabel = CleanLabel(req.TypeLabel) };
+        var item = new Item { Code = code, Name = name, Kind = req.Kind, Unit = unit, MinStock = req.MinStock, UnitLabel = label, Currency = CleanCurrency(req.Currency) };
         _db.Items.Add(item);
         if (qty > 0)   // same SaveChanges as the item: either both are saved or neither
             _db.StockMovements.Add(new StockMovement { Item = item, Type = MovementType.In, Source = MovementSource.OpeningBalance, Quantity = qty, UnitCost = cost, MovementDate = DateOnly.FromDateTime(DateTime.Now), Note = "Opening quantity" });
@@ -116,7 +126,7 @@ public class ItemService
         await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         var item = await _db.Items.FirstOrDefaultAsync(i => i.Id == id) ?? throw new NotFoundException($"Item {id} not found.");
         var pv = await PreviewCoreAsync(item);
-        var before = new { item.Code, item.Name, item.Kind, item.Unit, item.UnitLabel, item.TypeLabel, item.MinStock, item.IsActive, Movements = pv.MovementsCount, Invoices = pv.InvoicesCount };
+        var before = new { item.Code, item.Name, item.Kind, item.Unit, item.UnitLabel, item.MinStock, item.IsActive, Movements = pv.MovementsCount, Invoices = pv.InvoicesCount };
         if (pv.HiddenOnly) item.IsActive = false;
         else
         {
@@ -140,7 +150,7 @@ public class ItemService
         var newLabel = CleanLabel(req.UnitLabel);
         if (newLabel != null && item.Unit != "pcs") throw new BusinessRuleException("A unit name is only for pieces items.");
         if (req.MinStock > 999_999_999m || decimal.Round(req.MinStock, 3) != req.MinStock) throw new BusinessRuleException("Minimum stock must have at most 3 decimals.");
-        var before = new { item.Code, item.Name, item.TypeLabel, item.UnitLabel, item.MinStock, item.IsActive };
+        var before = new { item.Code, item.Name, item.UnitLabel, item.MinStock, item.IsActive, item.Currency };
         var target = item.Unit == "pcs" ? newLabel : null;
         if (target != item.UnitLabel && await _db.StockMovements.AnyAsync(m => m.ItemId == id))
             throw new BusinessRuleException(LabelLockedMessage);
@@ -162,10 +172,10 @@ public class ItemService
             }, null, false);
         }
         item.UnitLabel = target;
-        item.TypeLabel = CleanLabel(req.TypeLabel);
         item.Name = name;
         item.MinStock = req.MinStock;
         item.IsActive = req.IsActive;
+        item.Currency = CleanCurrency(req.Currency);
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
         await _audit.RecordAsync("Update", "Item", id, before, item.Code);
@@ -187,7 +197,7 @@ public class ItemService
 
     private static ItemResponse ToResponse(Item i, decimal balance, bool hasMovements = false, Price? price = null) => new()
     {
-        Id = i.Id, Code = i.Code, Name = i.Name, Kind = i.Kind, TypeLabel = i.TypeLabel, Unit = i.Unit, UnitLabel = i.UnitLabel, HasMovements = hasMovements,
-        SellPrice = price?.UnitPrice, SellPriceSetAt = price?.SetAt, MinStock = i.MinStock, IsActive = i.IsActive, Balance = balance, IsLow = balance < i.MinStock
+        Id = i.Id, Code = i.Code, Name = i.Name, Kind = i.Kind, Unit = i.Unit, UnitLabel = i.UnitLabel, HasMovements = hasMovements,
+        SellPrice = price?.UnitPrice, SellPriceSetAt = price?.SetAt, MinStock = i.MinStock, Currency = i.Currency, IsActive = i.IsActive, Balance = balance, IsLow = balance < i.MinStock
     };
 }

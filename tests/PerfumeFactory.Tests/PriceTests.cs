@@ -37,13 +37,12 @@ public class PriceTests : IDisposable
     public async Task Create_item_from_price_uses_the_chosen_type_and_unit()
     {
         var pr = await _prices.CreateAsync(new PriceRequest { Name = "Royal", UnitLabel = "bottle", UnitPrice = 200 });
-        await _prices.CreateItemAsync(pr.Id, new CreateItemFromPriceRequest { TypeLabel = "Finished", UnitLabel = "box" });
+        await _prices.CreateItemAsync(pr.Id, new CreateItemFromPriceRequest { UnitLabel = "box" });
         var it = await _db.Items.SingleAsync(x => x.Name == "Royal");
-        Assert.Equal("Finished", it.TypeLabel); Assert.Equal("box", it.UnitLabel);
+        Assert.Equal("box", it.UnitLabel);
         Assert.Equal("box", (await _db.Prices.SingleAsync(x => x.Id == pr.Id)).UnitLabel);
         var pr2 = await _prices.CreateAsync(new PriceRequest { Name = "Plain", UnitLabel = "kg", UnitPrice = 5 });
         await _prices.CreateItemAsync(pr2.Id);
-        Assert.Null((await _db.Items.SingleAsync(x => x.Name == "Plain")).TypeLabel);
     }
 
     [Fact]
@@ -51,10 +50,10 @@ public class PriceTests : IDisposable
     {
         var b = await Bottle();
         var pr = await _prices.CreateAsync(new PriceRequest { Name = "Oud", UnitLabel = "bottle", UnitPrice = 50, ItemId = b.Id });
-        var r = await _prices.UpdateAsync(pr.Id, new PriceRequest { Name = "Oud", UnitLabel = "3 packs", UnitPrice = 50, ItemId = b.Id, TypeLabel = "Raw" });
+        var r = await _prices.UpdateAsync(pr.Id, new PriceRequest { Name = "Oud", UnitLabel = "3 packs", UnitPrice = 50, ItemId = b.Id });
         Assert.False(r.ItemUnitKept);
         var it = await _db.Items.AsNoTracking().SingleAsync(x => x.Id == b.Id);
-        Assert.Equal("3 packs", it.UnitLabel); Assert.Equal("Raw", it.TypeLabel);
+        Assert.Equal("3 packs", it.UnitLabel);
     }
 
     [Fact]
@@ -63,10 +62,10 @@ public class PriceTests : IDisposable
         var b = await Bottle(); await Buy(b.Id, 10, 20);
         var pr = await _prices.CreateAsync(new PriceRequest { Name = "Oud", UnitLabel = "bottle", UnitPrice = 50, ItemId = b.Id });
         var before = (await _db.Items.AsNoTracking().SingleAsync(x => x.Id == b.Id)).UnitLabel;
-        var r = await _prices.UpdateAsync(pr.Id, new PriceRequest { Name = "Oud", UnitLabel = "3 packs", UnitPrice = 50, ItemId = b.Id, TypeLabel = "Raw" });
+        var r = await _prices.UpdateAsync(pr.Id, new PriceRequest { Name = "Oud", UnitLabel = "3 packs", UnitPrice = 50, ItemId = b.Id });
         Assert.True(r.ItemUnitKept);
         var it = await _db.Items.AsNoTracking().SingleAsync(x => x.Id == b.Id);
-        Assert.Equal(before, it.UnitLabel); Assert.Equal("Raw", it.TypeLabel);
+        Assert.Equal(before, it.UnitLabel);
     }
 
     [Fact]

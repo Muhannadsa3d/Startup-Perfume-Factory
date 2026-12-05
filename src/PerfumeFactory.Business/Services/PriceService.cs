@@ -69,7 +69,6 @@ public class PriceService
         var old = await _db.Prices.FirstOrDefaultAsync(p => p.Id == id && p.IsActive) ?? throw new NotFoundException($"Price {id} not found.");
         await Validate(r, id);
         var name = CleanName(r.Name); var label = ItemService.CleanLabel(r.UnitLabel);
-        var typeLabel = r.TypeLabel == null ? null : ItemService.CleanLabel(r.TypeLabel);
         var before = new { old.Name, old.UnitLabel, old.ItemId, old.UnitPrice, old.SetAt };
         var sameCore = old.Name == name && old.UnitLabel == label && old.ItemId == r.ItemId && old.UnitPrice == r.UnitPrice;
         await using var tx = await _db.Database.BeginTransactionAsync();
@@ -79,7 +78,6 @@ public class PriceService
             var item = await _db.Items.FirstOrDefaultAsync(i => i.Id == iid);
             if (item != null)
             {
-                if (r.TypeLabel != null) item.TypeLabel = typeLabel;
                 // unit follows the price only for the same linked item, pieces items, and only while the item has no movements
                 if (old.ItemId == iid && label != old.UnitLabel && item.Unit == "pcs" && label != item.UnitLabel)
                 {
@@ -117,7 +115,7 @@ public class PriceService
         var code = "PR-" + p.Id.ToString("0000");
         for (var n = 1; await _db.Items.AnyAsync(i => i.Code == code); n++) code = "PR-" + p.Id.ToString("0000") + "-" + n;
         await using var tx = await _db.Database.BeginTransactionAsync();
-        var item = await _items.CreateAsync(new CreateItemRequest { Code = code, Name = p.Name, Kind = ItemKind.RawMaterial, Unit = "pcs", UnitLabel = unit, TypeLabel = req?.TypeLabel });
+        var item = await _items.CreateAsync(new CreateItemRequest { Code = code, Name = p.Name, Kind = ItemKind.RawMaterial, Unit = "pcs", UnitLabel = unit });
         p.ItemId = item.Id;
         if (p.UnitLabel != unit) p.UnitLabel = unit;
         await _db.SaveChangesAsync();

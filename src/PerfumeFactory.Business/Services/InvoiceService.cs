@@ -187,7 +187,7 @@ public class InvoiceService
             code = "IT-" + (max + 1).ToString("0000");
             while (await _db.Items.AnyAsync(i => i.Code == code)) code = "IT-" + (++max + 1).ToString("0000");
         }
-        var item = new Item { Code = code, Name = name, Kind = ItemKind.RawMaterial, Unit = "pcs", MinStock = 0, UnitLabel = label, TypeLabel = ItemService.CleanLabel(ni.TypeLabel) };
+        var item = new Item { Code = code, Name = name, Kind = ItemKind.RawMaterial, Unit = "pcs", MinStock = 0, UnitLabel = label };
         _db.Items.Add(item);
         await _db.SaveChangesAsync();
         return item.Id;

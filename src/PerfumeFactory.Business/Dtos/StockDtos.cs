@@ -49,7 +49,6 @@ public class StockReportRow
     public string Name { get; set; } = "";
     public string Unit { get; set; } = "";
     public string? UnitLabel { get; set; }
-    public string? TypeLabel { get; set; }
     public decimal Opening { get; set; }
     public decimal In { get; set; }
     public decimal Out { get; set; }
