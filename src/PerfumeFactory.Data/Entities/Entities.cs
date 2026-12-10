@@ -42,7 +42,7 @@ public class Invoice
     public string Currency { get; set; } = "AED";
     public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-    /// <summary>True when the owner stated the payment position (full, part or none) so Remaining can be shown. False = payments not confirmed (old invoices, or "not recorded").</summary>
+    /// <summary>No longer used: the payment state is computed from the recorded payments against the total. The column is kept mapped so no schema change is needed.</summary>
     public bool PaidBasisConfirmed { get; set; }
     public List<InvoiceLine> Lines { get; set; } = new();
     public List<Payment> Payments { get; set; } = new();

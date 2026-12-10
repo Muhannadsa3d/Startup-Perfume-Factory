@@ -49,7 +49,11 @@ public class InvoiceLineRequest
     [StringLength(30)] public string? UnitLabel { get; set; }
 }
 
-public enum InvoicePaymentMode { Unrecorded, Full, Partial, None }
+/// <summary>What was paid when the invoice was created. Full (the default) records the whole total as one payment; Partial records PaidAmount; None records nothing.</summary>
+public enum InvoicePaymentMode { Full, Partial, None }
+
+/// <summary>The payment state of an invoice, computed from its recorded payments against its total.</summary>
+public enum InvoicePaymentStatus { Unpaid, Partial, Paid }
 
 public class CreateInvoiceRequest
 {
@@ -61,8 +65,8 @@ public class CreateInvoiceRequest
     /// <summary>Optional phone/address typed with PartyName. Saved on the party (new: set; existing: replaced only when non-blank).</summary>
     [StringLength(30)] public string? PartyPhone { get; set; }
     [StringLength(300)] public string? PartyAddress { get; set; }
-    /// <summary>Unrecorded (default): nothing is known about payment. Full: paid in full. Partial: PaidAmount paid. None: the owner states that nothing was paid.</summary>
-    public InvoicePaymentMode PaymentMode { get; set; } = InvoicePaymentMode.Unrecorded;
+    /// <summary>Full: the whole total is recorded as paid with the invoice. Partial: PaidAmount is recorded. None (the default here): nothing is recorded, so the invoice starts unpaid. The app's form sends Full unless the owner picks otherwise.</summary>
+    public InvoicePaymentMode PaymentMode { get; set; } = InvoicePaymentMode.None;
     /// <summary>3-letter currency code for the whole invoice. Blank = AED. Fixed at creation (an edit keeps the invoice's currency).</summary>
     [StringLength(3)] public string? Currency { get; set; }
     public decimal? PaidAmount { get; set; }
@@ -102,10 +106,10 @@ public class InvoiceResponse
     public decimal Total { get; set; }
     /// <summary>Sum of active (not cancelled) recorded payments.</summary>
     public decimal PaidRecorded { get; set; }
-    /// <summary>True when the owner confirmed the payment position, so Remaining is definite.</summary>
-    public bool PaidBasisConfirmed { get; set; }
-    /// <summary>Total minus recorded payments, only when PaidBasisConfirmed. Null means not known.</summary>
-    public decimal? Remaining { get; set; }
+    /// <summary>Computed from the recorded payments against the total: Unpaid when nothing is recorded, Paid when they cover the total, Partial in between.</summary>
+    public InvoicePaymentStatus PaymentStatus { get; set; }
+    /// <summary>Total minus the recorded payments. Always known, never negative.</summary>
+    public decimal Remaining { get; set; }
     public List<PaymentRow> Payments { get; set; } = new();
     public List<InvoiceLineResponse> Lines { get; set; } = new();
 }
@@ -125,8 +129,6 @@ public class AddPaymentRequest
     public decimal Amount { get; set; }
     public DateOnly PaymentDate { get; set; }
     [StringLength(300)] public string? Note { get; set; }
-    /// <summary>True when the owner states that, with this payment, all payments for the invoice are recorded.</summary>
-    public bool ConfirmsBalance { get; set; }
 }
 
 public class CancelPaymentRequest { [StringLength(300)] public string? Reason { get; set; } }

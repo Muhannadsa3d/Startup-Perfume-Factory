@@ -29,7 +29,6 @@ public class PaymentService
             Direction = inv.Type == InvoiceType.Sale ? PaymentDirection.In : PaymentDirection.Out, Amount = req.Amount, PaymentDate = req.PaymentDate,
             Method = PaymentMethod.Cash, PartyId = inv.PartyId, InvoiceId = inv.Id, Note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim()
         });
-        if (req.ConfirmsBalance) inv.PaidBasisConfirmed = true;
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
         return await InvoiceMapping.LoadAsync(_db, invoiceId);
@@ -69,25 +68,10 @@ public class PaymentService
         reason = reason?.Trim();
         if ((reason?.Length ?? 0) > 300) throw new BusinessRuleException("The reason is too long (300 characters at most).");
         p.CancelledAt = DateTime.UtcNow; p.CancelReason = string.IsNullOrEmpty(reason) ? null : reason;
-        // The record was wrong, so what was really paid is no longer known. The remaining balance becomes "not confirmed" until the owner confirms it again.
         var inv = await _db.Invoices.FirstAsync(i => i.Id == p.InvoiceId);
-        inv.PaidBasisConfirmed = false;
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
         await _audit.RecordAsync("Cancel", "Payment", paymentId, new { inv.Number, p.Amount, p.PaymentDate, p.Note }, p.CancelReason);
         return await InvoiceMapping.LoadAsync(_db, p.InvoiceId.Value);
-    }
-
-    /// <summary>The owner states that the active recorded payments are all the payments made (zero included). Makes the remaining balance definite.</summary>
-    public async Task<InvoiceResponse> ConfirmPaymentsAsync(int invoiceId)
-    {
-        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-        var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.Id == invoiceId) ?? throw new NotFoundException($"Invoice {invoiceId} not found.");
-        if (inv.Status != InvoiceStatus.Posted) throw new BusinessRuleException($"Invoice {inv.Number} is cancelled.");
-        if (inv.PaidBasisConfirmed) throw new BusinessRuleException("The payments of this invoice are already confirmed.");
-        inv.PaidBasisConfirmed = true;
-        await _db.SaveChangesAsync();
-        await tx.CommitAsync();
-        return await InvoiceMapping.LoadAsync(_db, invoiceId);
     }
 }

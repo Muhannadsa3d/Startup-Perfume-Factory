@@ -65,12 +65,6 @@ public class InvoicesController : ControllerBase
         return Ok(await _payments.AddPaymentAsync(id, request));
     }
 
-    [HttpPost("{id:int}/confirm-payments")]
-    public async Task<ActionResult<InvoiceResponse>> ConfirmPayments(int id)
-    {
-        return Ok(await _payments.ConfirmPaymentsAsync(id));
-    }
-
     /// <summary>Edits the amount, date or note of an active payment.</summary>
     [HttpPut("payments/{paymentId:int}")]
     public async Task<ActionResult<InvoiceResponse>> UpdatePayment(int paymentId, AddPaymentRequest request)

@@ -22,7 +22,7 @@ public class PaymentsTests : IDisposable
     static readonly DateOnly D2 = DateOnly.FromDateTime(DateTime.Now), M0 = new(D2.Year, D2.Month, 1), M1 = M0.AddMonths(1).AddDays(-1);   // the opening stock is dated today, so use today
 
     private async Task<int> Item(decimal qty = 20, decimal? total = 500) => (await _items.CreateAsync(new CreateItemRequest { Code = "K" + Guid.NewGuid().ToString("N")[..4], Name = "k", Kind = ItemKind.RawMaterial, Unit = "pcs", UnitLabel = "كيلو", OpeningQuantity = qty, OpeningTotalCost = total })).Id;
-    private Task<InvoiceResponse> Sale(string customer, int item, decimal q, decimal total, InvoicePaymentMode mode = InvoicePaymentMode.Unrecorded, decimal? paid = null, int partyId = 0)
+    private Task<InvoiceResponse> Sale(string customer, int item, decimal q, decimal total, InvoicePaymentMode mode = InvoicePaymentMode.None, decimal? paid = null, int partyId = 0)
         => _inv.CreateAsync(new CreateInvoiceRequest { Type = InvoiceType.Sale, PartyId = partyId, PartyName = customer, InvoiceDate = D2, PaymentMode = mode, PaidAmount = paid,
             Lines = { new InvoiceLineRequest { ItemId = item, Quantity = q, UnitPrice = Math.Round(total / q, 8), ExpectedLineTotal = total } } });
 
@@ -44,14 +44,14 @@ public class PaymentsTests : IDisposable
         var it = await Item(); var inv = await Sale("C", it, 2, 100);   // total 100
         var r = await _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 50, PaymentDate = D2 });
         var pid = r.Payments.Single().Id;
-        r = await _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 30, PaymentDate = D2, ConfirmsBalance = true });
-        Assert.Equal(80m, r.PaidRecorded); Assert.Equal(20m, r.Remaining);
+        r = await _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 30, PaymentDate = D2 });
+        Assert.Equal(80m, r.PaidRecorded); Assert.Equal(20m, r.Remaining); Assert.Equal(InvoicePaymentStatus.Partial, r.PaymentStatus);
         r = await _pay.UpdatePaymentAsync(pid, new AddPaymentRequest { Amount = 60, PaymentDate = D2, Note = "تاني" });
         Assert.Equal(90m, r.PaidRecorded); Assert.Equal(10m, r.Remaining); Assert.Equal(2, r.Payments.Count);
         Assert.Equal("تاني", r.Payments.Single(x => x.Id == pid).Note);
         await Assert.ThrowsAsync<BusinessRuleException>(() => _pay.UpdatePaymentAsync(pid, new AddPaymentRequest { Amount = 71, PaymentDate = D2 }));   // 71 + 30 > 100
         r = await _pay.UpdatePaymentAsync(pid, new AddPaymentRequest { Amount = 70, PaymentDate = D2 });
-        Assert.Equal(0m, r.Remaining);
+        Assert.Equal(0m, r.Remaining); Assert.Equal(InvoicePaymentStatus.Paid, r.PaymentStatus);
         await Assert.ThrowsAsync<BusinessRuleException>(() => _pay.UpdatePaymentAsync(pid, new AddPaymentRequest { Amount = 0, PaymentDate = D2 }));
         await _pay.CancelPaymentAsync(pid, "x");
         await Assert.ThrowsAsync<BusinessRuleException>(() => _pay.UpdatePaymentAsync(pid, new AddPaymentRequest { Amount = 10, PaymentDate = D2 }));   // cancelled
@@ -64,36 +64,40 @@ public class PaymentsTests : IDisposable
         Assert.Equal(0, await _db.Parties.CountAsync()); Assert.Equal(0, await _db.Invoices.CountAsync());
     }
     [Fact]
-    public async Task Blank_payment_is_unknown_not_zero_not_full()
+    public async Task Invoice_with_no_recorded_payment_is_unpaid_with_the_whole_total_remaining()
     {
         var it = await Item();
         var r = await Sale("C", it, 2, 100);
-        Assert.False(r.PaidBasisConfirmed); Assert.Null(r.Remaining); Assert.Equal(0m, r.PaidRecorded); Assert.Equal(0, await _db.Payments.CountAsync());
+        Assert.Equal(InvoicePaymentStatus.Unpaid, r.PaymentStatus); Assert.Equal(100m, r.Remaining); Assert.Equal(0m, r.PaidRecorded); Assert.Equal(0, await _db.Payments.CountAsync());
     }
     [Fact]
     public async Task Payment_modes_full_partial_none()
     {
         var it = await Item();
         var full = await Sale("C", it, 2, 100, InvoicePaymentMode.Full);
-        Assert.True(full.PaidBasisConfirmed); Assert.Equal(100m, full.PaidRecorded); Assert.Equal(0m, full.Remaining);
+        Assert.Equal(InvoicePaymentStatus.Paid, full.PaymentStatus); Assert.Equal(100m, full.PaidRecorded); Assert.Equal(0m, full.Remaining);
         var part = await Sale("C", it, 2, 100, InvoicePaymentMode.Partial, 40);
-        Assert.Equal(40m, part.PaidRecorded); Assert.Equal(60m, part.Remaining);
+        Assert.Equal(InvoicePaymentStatus.Partial, part.PaymentStatus); Assert.Equal(40m, part.PaidRecorded); Assert.Equal(60m, part.Remaining);
         var none = await Sale("C", it, 2, 100, InvoicePaymentMode.None);
-        Assert.True(none.PaidBasisConfirmed); Assert.Equal(100m, none.Remaining);
+        Assert.Equal(InvoicePaymentStatus.Unpaid, none.PaymentStatus); Assert.Equal(100m, none.Remaining);
         await Assert.ThrowsAsync<BusinessRuleException>(() => Sale("C", it, 2, 100, InvoicePaymentMode.Partial, 101));
         await Assert.ThrowsAsync<BusinessRuleException>(() => Sale("C", it, 2, 100, InvoicePaymentMode.Partial, null));
         var p = _db.Payments.First(); Assert.Equal(PaymentDirection.In, p.Direction);
     }
     [Fact]
-    public async Task Payment_on_unconfirmed_invoice_does_not_declare_history_complete()
+    public async Task Recorded_payments_move_the_status_from_unpaid_to_partial_to_paid()
     {
         var it = await Item(); var inv = await Sale("C", it, 2, 100);
+        Assert.Equal(InvoicePaymentStatus.Unpaid, inv.PaymentStatus);
         var r = await _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 30, PaymentDate = D2 });
-        Assert.Equal(30m, r.PaidRecorded); Assert.False(r.PaidBasisConfirmed); Assert.Null(r.Remaining);
-        r = await _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 20, PaymentDate = D2, ConfirmsBalance = true });
-        Assert.True(r.PaidBasisConfirmed); Assert.Equal(50m, r.Remaining);
+        Assert.Equal(30m, r.PaidRecorded); Assert.Equal(InvoicePaymentStatus.Partial, r.PaymentStatus); Assert.Equal(70m, r.Remaining);
+        r = await _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 20, PaymentDate = D2 });
+        Assert.Equal(InvoicePaymentStatus.Partial, r.PaymentStatus); Assert.Equal(50m, r.Remaining);
         await Assert.ThrowsAsync<BusinessRuleException>(() => _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 50.01m, PaymentDate = D2 }));   // cap
-        Assert.Equal(50m, (await _inv.GetAsync(inv.Id)).Remaining);
+        r = await _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 50, PaymentDate = D2 });
+        Assert.Equal(InvoicePaymentStatus.Paid, r.PaymentStatus); Assert.Equal(0m, r.Remaining);
+        var again = await _inv.GetAsync(inv.Id);
+        Assert.Equal(InvoicePaymentStatus.Paid, again.PaymentStatus); Assert.Equal(0m, again.Remaining);
     }
     [Fact]
     public async Task Cancel_payment_once_trail_kept_and_invoice_cancel_blocked_until_then()
@@ -102,7 +106,7 @@ public class PaymentsTests : IDisposable
         await Assert.ThrowsAsync<BusinessRuleException>(() => _inv.CancelAsync(inv.Id));
         var pid = inv.Payments.Single().Id;
         var r = await _pay.CancelPaymentAsync(pid, "اتسجلت غلط");
-        Assert.Equal(0m, r.PaidRecorded); Assert.False(r.PaidBasisConfirmed); Assert.Null(r.Remaining); Assert.True(r.Payments.Single().Cancelled); Assert.Equal(100m, r.Payments.Single().Amount);
+        Assert.Equal(0m, r.PaidRecorded); Assert.Equal(InvoicePaymentStatus.Unpaid, r.PaymentStatus); Assert.Equal(100m, r.Remaining); Assert.True(r.Payments.Single().Cancelled); Assert.Equal(100m, r.Payments.Single().Amount);
         await Assert.ThrowsAsync<BusinessRuleException>(() => _pay.CancelPaymentAsync(pid, null));   // once only
         Assert.Equal(1, await _db.Payments.CountAsync());                                           // never deleted
         var c = await _inv.CancelAsync(inv.Id);
@@ -113,7 +117,7 @@ public class PaymentsTests : IDisposable
     public async Task Payments_do_not_change_profit()
     {
         var it = await Item(20, 500);
-        await Sale("C", it, 20, 600, InvoicePaymentMode.Unrecorded);
+        await Sale("C", it, 20, 600, InvoicePaymentMode.None);
         var a = await _profit.GetAsync(M0, M1);
         var inv = await _db.Invoices.FirstAsync();
         await _pay.AddPaymentAsync(inv.Id, new AddPaymentRequest { Amount = 100, PaymentDate = D2 });
@@ -144,15 +148,21 @@ public class PaymentsTests : IDisposable
     }
 
     [Fact]
-    public async Task Cancelling_a_payment_on_a_confirmed_invoice_makes_remaining_unconfirmed_until_owner_confirms_again()
+    public async Task Cancelling_a_payment_puts_the_invoice_back_to_unpaid_and_the_whole_total_remaining()
     {
         var it = await Item(); var inv = await Sale("C2", it, 2, 100, InvoicePaymentMode.Partial, 40);
-        Assert.Equal(60m, inv.Remaining);
+        Assert.Equal(60m, inv.Remaining); Assert.Equal(InvoicePaymentStatus.Partial, inv.PaymentStatus);
         var r = await _pay.CancelPaymentAsync(inv.Payments.Single().Id, "غلط");
-        Assert.Null(r.Remaining); Assert.False(r.PaidBasisConfirmed);
-        var c = await _pay.ConfirmPaymentsAsync(inv.Id);
-        Assert.Equal(100m, c.Remaining); Assert.True(c.PaidBasisConfirmed);
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _pay.ConfirmPaymentsAsync(inv.Id));
+        Assert.Equal(100m, r.Remaining); Assert.Equal(InvoicePaymentStatus.Unpaid, r.PaymentStatus); Assert.Equal(0m, r.PaidRecorded);
+    }
+
+    [Fact]
+    public async Task Creating_an_invoice_with_no_payment_mode_given_records_nothing()
+    {
+        var it = await Item();
+        var r = await _inv.CreateAsync(new CreateInvoiceRequest { Type = InvoiceType.Sale, PartyName = "C", InvoiceDate = D2,
+            Lines = { new InvoiceLineRequest { ItemId = it, Quantity = 2, UnitPrice = 50, ExpectedLineTotal = 100 } } });
+        Assert.Equal(InvoicePaymentStatus.Unpaid, r.PaymentStatus); Assert.Equal(100m, r.Remaining); Assert.Empty(r.Payments);
     }
     [Fact]
     public async Task Item_edit_decrease_is_atomic_with_the_edit()

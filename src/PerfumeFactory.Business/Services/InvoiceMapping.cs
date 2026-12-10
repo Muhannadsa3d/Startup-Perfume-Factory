@@ -35,6 +35,13 @@ public static class InvoiceMapping
         };
     }
 
+    /// <summary>The one rule for payment state: nothing recorded = Unpaid, the recorded payments cover the total = Paid, anything in between = Partial.</summary>
+    public static InvoicePaymentStatus PaymentStatusOf(decimal total, decimal paid)
+        => paid <= 0 ? InvoicePaymentStatus.Unpaid : paid >= total ? InvoicePaymentStatus.Paid : InvoicePaymentStatus.Partial;
+
+    /// <summary>What is still owed on the invoice: the total minus the recorded payments, never negative.</summary>
+    public static decimal RemainingOf(decimal total, decimal paid) => total - paid > 0 ? total - paid : 0m;
+
     public static InvoiceResponse ToResponse(Invoice i)
     {
         var lines = i.Lines.OrderBy(l => l.Id).Select(l => new InvoiceLineResponse
@@ -48,7 +55,7 @@ public static class InvoiceMapping
         {
             Id = i.Id, Number = i.Number, Type = i.Type, PartyId = i.PartyId, PartyName = i.Party?.Name ?? "", PartyCountry = i.Party?.Country, PartyPhone = i.Party?.Phone, PartyAddress = i.Party?.Address, InvoiceDate = i.InvoiceDate,
             Status = i.Status, Currency = i.Currency, Notes = i.Notes, Total = total, Lines = lines,
-            PaidRecorded = paid, PaidBasisConfirmed = i.PaidBasisConfirmed, Remaining = i.PaidBasisConfirmed ? total - paid : null,
+            PaidRecorded = paid, PaymentStatus = PaymentStatusOf(total, paid), Remaining = RemainingOf(total, paid),
             Payments = i.Payments.OrderBy(p => p.Id).Select(p => new PaymentRow { Id = p.Id, Amount = p.Amount, PaymentDate = p.PaymentDate, Note = p.Note, Cancelled = p.CancelledAt != null, CancelReason = p.CancelReason }).ToList()
         };
     }

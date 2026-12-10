@@ -39,7 +39,7 @@ public class InvoiceService
         var inv = new Invoice
         {
             Number = await NextNumberAsync(req.Type, req.InvoiceDate.Year), Type = req.Type, PartyId = party.Id,
-            InvoiceDate = req.InvoiceDate, Status = InvoiceStatus.Posted, Currency = Currencies.Normalize(req.Currency), PaidBasisConfirmed = req.PaymentMode != InvoicePaymentMode.Unrecorded,
+            InvoiceDate = req.InvoiceDate, Status = InvoiceStatus.Posted, Currency = Currencies.Normalize(req.Currency),
             Notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim()
         };
         for (var k = 0; k < req.Lines.Count; k++) { var l = req.Lines[k]; inv.Lines.Add(new InvoiceLine { ItemId = lineItemIds[k], Quantity = l.Quantity, UnitPrice = l.UnitPrice, UnitLabel = ItemService.CleanLabel(l.UnitLabel) }); }
