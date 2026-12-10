@@ -28,8 +28,8 @@ public class StockServiceTests : IDisposable
 
     public void Dispose() { _db.Dispose(); _conn.Dispose(); }
 
-    private Task<ItemResponse> NewItem(string code, ItemKind kind, string unit, decimal min = 0) =>
-        _items.CreateAsync(new CreateItemRequest { Code = code, Name = code, Kind = kind, Unit = unit, MinStock = min, UnitLabel = unit == "pcs" ? "قطعة" : null });
+    private Task<ItemResponse> NewItem(string code, ItemKind kind, string unit) =>
+        _items.CreateAsync(new CreateItemRequest { Code = code, Name = code, Kind = kind, Unit = unit, UnitLabel = unit == "pcs" ? "قطعة" : null });
 
     private Task<MovementResponse> Move(int itemId, MovementType type, MovementSource src, decimal qty, decimal? cost = null) =>
         _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = itemId, Type = type, Source = src, Quantity = qty, UnitCost = cost, MovementDate = Day });
@@ -112,7 +112,7 @@ public class StockServiceTests : IDisposable
     public async Task Inactive_item_cannot_move()
     {
         var box = await NewItem("PK-BOX", ItemKind.Packaging, "pcs");
-        await _items.UpdateAsync(box.Id, new UpdateItemRequest { Name = "Box", MinStock = 0, IsActive = false });
+        await _items.UpdateAsync(box.Id, new UpdateItemRequest { Name = "Box", IsActive = false });
         await Assert.ThrowsAsync<BusinessRuleException>(() => Move(box.Id, MovementType.In, MovementSource.Purchase, 5));
     }
 
@@ -131,14 +131,18 @@ public class StockServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Low_stock_list_shows_only_items_under_minimum()
+    public async Task Stock_status_is_out_at_zero_low_below_five_and_ok_from_five()
     {
-        var oil = await NewItem("RM-OIL", ItemKind.RawMaterial, "g", min: 500);
-        var box = await NewItem("PK-BOX", ItemKind.Packaging, "pcs", min: 50);
-        await Move(oil.Id, MovementType.In, MovementSource.Purchase, 400);
-        await Move(box.Id, MovementType.In, MovementSource.Purchase, 100);
+        var oil = await NewItem("RM-OIL", ItemKind.RawMaterial, "g");
+        var box = await NewItem("PK-BOX", ItemKind.Packaging, "pcs");
+        var fine = await NewItem("RM-FINE", ItemKind.RawMaterial, "g");
+        await Move(box.Id, MovementType.In, MovementSource.Purchase, 3);
+        await Move(fine.Id, MovementType.In, MovementSource.Purchase, 5);
+        Assert.Equal("out", (await _items.GetAsync(oil.Id)).StockStatus);
+        Assert.Equal("low", (await _items.GetAsync(box.Id)).StockStatus);
+        Assert.Equal("ok", (await _items.GetAsync(fine.Id)).StockStatus);
         var low = await _items.ListAsync(false, null, lowOnly: true);
-        Assert.Equal("RM-OIL", Assert.Single(low).Code);
+        Assert.Equal(new[] { "PK-BOX", "RM-OIL" }, low.Select(x => x.Code).OrderBy(x => x).ToArray());
     }
 
     [Fact]

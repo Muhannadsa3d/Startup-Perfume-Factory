@@ -223,7 +223,7 @@ public class InvoiceServiceTests : IDisposable
         // an item with no type name of its own still reports its Kind, and editing it keeps the Kind
         var old = await Item("TY-OLD", ItemKind.Packaging, "pcs");
         Assert.Equal(ItemKind.Packaging, old.Kind);
-        var upd = await _items.UpdateAsync(old.Id, new UpdateItemRequest { Name = "x", MinStock = 0, IsActive = true });
+        var upd = await _items.UpdateAsync(old.Id, new UpdateItemRequest { Name = "x", IsActive = true });
         Assert.Equal(ItemKind.Packaging, upd.Kind);
     }
 
@@ -244,14 +244,14 @@ public class InvoiceServiceTests : IDisposable
         await _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = it.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 1, MovementDate = new DateOnly(2026, 11, 2), UnitLabel = "علبة" });
         Assert.Equal("عبوة", (await _items.GetAsync(it.Id)).UnitLabel);
         // different name through item edit: refused
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(it.Id, new UpdateItemRequest { Name = "x", MinStock = 0, IsActive = true, UnitLabel = "علبة" }));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(it.Id, new UpdateItemRequest { Name = "x", IsActive = true, UnitLabel = "علبة" }));
         // clearing is also a change: refused
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(it.Id, new UpdateItemRequest { Name = "x", MinStock = 0, IsActive = true, UnitLabel = null }));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(it.Id, new UpdateItemRequest { Name = "x", IsActive = true, UnitLabel = null }));
         Assert.Equal("عبوة", (await _items.GetAsync(it.Id)).UnitLabel);
         // legacy item: movements exist, no name yet. Naming it now would relabel its history, so it is refused.
         var legacy = await LegacyPcs("PK-OLD");
         await _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = legacy.Id, Type = MovementType.In, Source = MovementSource.OpeningBalance, Quantity = 4, MovementDate = new DateOnly(2026, 11, 1) });
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(legacy.Id, new UpdateItemRequest { Name = "o", MinStock = 0, IsActive = true, UnitLabel = "عبوة" }));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(legacy.Id, new UpdateItemRequest { Name = "o", IsActive = true, UnitLabel = "عبوة" }));
         await _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = legacy.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 1, MovementDate = new DateOnly(2026, 11, 2), UnitLabel = "عبوة" });
         Assert.Null((await _items.GetAsync(legacy.Id)).UnitLabel); Assert.True((await _items.GetAsync(legacy.Id)).HasMovements);
         Assert.Equal(5, (await _items.GetAsync(legacy.Id)).Balance);   // the extra movement with its own unit word went through
@@ -259,8 +259,8 @@ public class InvoiceServiceTests : IDisposable
         await _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = it.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 1, MovementDate = new DateOnly(2026, 11, 2), UnitLabel = "عبوة" });
         // an item with no movements can still be renamed
         var fresh = await Item("PK-N", ItemKind.Packaging, "pcs");
-        await _items.UpdateAsync(fresh.Id, new UpdateItemRequest { Name = "n", MinStock = 0, IsActive = true, UnitLabel = "علبة" });
-        var r = await _items.UpdateAsync(fresh.Id, new UpdateItemRequest { Name = "n", MinStock = 0, IsActive = true, UnitLabel = "كرتونة" });
+        await _items.UpdateAsync(fresh.Id, new UpdateItemRequest { Name = "n", IsActive = true, UnitLabel = "علبة" });
+        var r = await _items.UpdateAsync(fresh.Id, new UpdateItemRequest { Name = "n", IsActive = true, UnitLabel = "كرتونة" });
         Assert.Equal("كرتونة", r.UnitLabel);
     }
 
@@ -496,7 +496,6 @@ public class InvoiceServiceTests : IDisposable
     public async Task Typed_unit_is_required_stores_quantities_as_typed_and_rejects_finer_than_3_decimals()
     {
         await Assert.ThrowsAsync<BusinessRuleException>(() => _items.CreateAsync(new CreateItemRequest { Code = "U-0", Name = "u0", Kind = ItemKind.RawMaterial, Unit = "pcs", UnitLabel = "  " }));
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.CreateAsync(new CreateItemRequest { Code = "U-0", Name = "u0", Kind = ItemKind.RawMaterial, Unit = "pcs", MinStock = 0.0005m, UnitLabel = "كيلو" }));
         Assert.Empty(_db.Items.Where(i => i.Code == "U-0"));
         var kilo = await _items.CreateAsync(new CreateItemRequest { Code = "U-1", Name = "oil", Kind = ItemKind.RawMaterial, Unit = "pcs", UnitLabel = "كيلو" });
         Assert.Equal("كيلو", kilo.UnitLabel);
@@ -507,7 +506,7 @@ public class InvoiceServiceTests : IDisposable
         Assert.Equal(moves, _db.StockMovements.Count());
         Assert.Equal(2.5m, (await _items.GetAsync(kilo.Id)).Balance);
         var bad = await _items.CreateAsync(new CreateItemRequest { Code = "U-2", Name = "b", Kind = ItemKind.RawMaterial, Unit = "pcs", UnitLabel = "عبوة" });
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(bad.Id, new UpdateItemRequest { Name = "b", MinStock = 1.2345m, IsActive = true, UnitLabel = "عبوة" }));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(bad.Id, new UpdateItemRequest { Name = "b", IsActive = true, UnitLabel = "عبوة", DecreaseQuantity = 0.0005m, DecreaseReason = "Count" }));
     }
 
     [Fact]
@@ -533,7 +532,7 @@ public class InvoiceServiceTests : IDisposable
         await _stock.CreateMovementAsync(new CreateMovementRequest { ItemId = f.Id, Type = MovementType.In, Source = MovementSource.Other, Quantity = 1, UnitCost = 12.5m, MovementDate = new DateOnly(2026, 11, 2) });
         Assert.Equal(5, (await _items.GetAsync(f.Id)).Balance);
         // the unit name is locked right away because the opening quantity is a movement
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(a.Id, new UpdateItemRequest { Name = "o1", MinStock = 0, IsActive = true, UnitLabel = "جرام" }));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _items.UpdateAsync(a.Id, new UpdateItemRequest { Name = "o1", IsActive = true, UnitLabel = "جرام" }));
     }
 
     [Fact]

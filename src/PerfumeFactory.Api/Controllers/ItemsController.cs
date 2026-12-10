@@ -13,7 +13,7 @@ public class ItemsController : ControllerBase
 
     public ItemsController(ItemService items) => _items = items;
 
-    /// <summary>List items with their current balance. lowOnly=true shows only items below MinStock.</summary>
+    /// <summary>List items with their current balance. lowOnly=true shows only items below the alert level of 5.</summary>
     [HttpGet]
     public async Task<ActionResult<List<ItemResponse>>> List(bool includeInactive = false, ItemKind? kind = null, bool lowOnly = false)
         => await _items.ListAsync(includeInactive, kind, lowOnly);
@@ -35,7 +35,7 @@ public class ItemsController : ControllerBase
         return CreatedAtAction(nameof(Get), new { id = created.Id }, created);
     }
 
-    /// <summary>Change name, minimum stock or active flag. Use IsActive=false instead of deleting.</summary>
+    /// <summary>Change name, unit name, currency or active flag. Use IsActive=false instead of deleting.</summary>
     [HttpPut("{id:int}")]
     public async Task<ActionResult<ItemResponse>> Update(int id, UpdateItemRequest request)
     {

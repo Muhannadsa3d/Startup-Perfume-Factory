@@ -11,7 +11,6 @@ public class CreateItemRequest
     public ItemKind Kind { get; set; }
     /// <summary>"g" for materials measured by weight, "pcs" for pieces. Cannot be changed later.</summary>
     [Required] public string Unit { get; set; } = "pcs";
-    [Range(0, double.MaxValue)] public decimal MinStock { get; set; }
     /// <summary>Optional name for a pieces item (bottle, container...). Refused for gram items.</summary>
     [StringLength(30)] public string? UnitLabel { get; set; }
     /// <summary>Stock on hand when the item is created. 0 = none. Saved as an OpeningBalance movement in the same save as the item.</summary>
@@ -27,7 +26,6 @@ public class CreateItemRequest
 public class UpdateItemRequest
 {
     [Required, StringLength(200)] public string Name { get; set; } = "";
-    [Range(0, double.MaxValue)] public decimal MinStock { get; set; }
     public bool IsActive { get; set; } = true;
     /// <summary>Pieces items only. Null or empty clears the name (shows "قطعة"). Refused for gram items if not empty.</summary>
     [StringLength(30)] public string? UnitLabel { get; set; }
@@ -49,7 +47,6 @@ public class ItemResponse
     public string? UnitLabel { get; set; }
     /// <summary>True when the item has any stock movement. Its unit name is then fixed.</summary>
     public bool HasMovements { get; set; }
-    public decimal MinStock { get; set; }
     /// <summary>Currency of this item's price. Null = never chosen: the app shows the profit currency.</summary>
     public string? Currency { get; set; }
     /// <summary>The owner's current standing selling price (per item unit, in the item's currency) from the Prices table, or null.</summary>
@@ -57,7 +54,10 @@ public class ItemResponse
     public DateTime? SellPriceSetAt { get; set; }
     public bool IsActive { get; set; }
     public decimal Balance { get; set; }
+    /// <summary>True when the quantity is below the fixed alert level of 5 (including 0).</summary>
     public bool IsLow { get; set; }
+    /// <summary>Stock status from the quantity alone: "out" = 0, "low" = 1 to 4, "ok" = 5 or more.</summary>
+    public string StockStatus { get; set; } = "ok";
 }
 
 public class PriceRequest

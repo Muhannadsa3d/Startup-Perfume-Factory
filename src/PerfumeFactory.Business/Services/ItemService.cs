@@ -8,6 +8,9 @@ namespace PerfumeFactory.Business.Services;
 public class ItemService
 {
     private static readonly string[] AllowedUnits = { "g", "pcs" };
+    /// <summary>The one place the stock status is decided: 0 = out, below 5 = low, 5 or more = ok.</summary>
+    public const decimal LowStockThreshold = 5m;
+    private static string StatusOf(decimal balance) => balance <= 0 ? "out" : balance < LowStockThreshold ? "low" : "ok";
     private readonly AppDbContext _db;
     private readonly StockService _stock;
     private readonly AuditService _audit;
@@ -75,7 +78,6 @@ public class ItemService
 
         var label = CleanLabel(req.UnitLabel);
         if (unit == "pcs" && label == null) throw new BusinessRuleException("Unit is required. Type it as you like (for example kg, g, bottle).");
-        if (req.MinStock > 999_999_999m || decimal.Round(req.MinStock, 3) != req.MinStock) throw new BusinessRuleException("Minimum stock must have at most 3 decimals.");
         if (label != null && unit != "pcs") throw new BusinessRuleException("A unit name is only for pieces items.");
         var qty = req.OpeningQuantity;
         if (qty < 0 || qty > 999_999_999m || decimal.Round(qty, 3) != qty)
@@ -95,7 +97,7 @@ public class ItemService
             if (req.Kind == ItemKind.FinishedGood && cost is null)
                 throw new BusinessRuleException("Opening unit cost is required for a finished product with opening quantity. Nothing was saved.");
         }
-        var item = new Item { Code = code, Name = name, Kind = req.Kind, Unit = unit, MinStock = req.MinStock, UnitLabel = label, Currency = CleanCurrency(req.Currency) };
+        var item = new Item { Code = code, Name = name, Kind = req.Kind, Unit = unit, MinStock = 0, UnitLabel = label, Currency = CleanCurrency(req.Currency) };
         _db.Items.Add(item);
         if (qty > 0)   // same SaveChanges as the item: either both are saved or neither
             _db.StockMovements.Add(new StockMovement { Item = item, Type = MovementType.In, Source = MovementSource.OpeningBalance, Quantity = qty, UnitCost = cost, MovementDate = DateOnly.FromDateTime(DateTime.Now), Note = "Opening quantity" });
@@ -149,8 +151,7 @@ public class ItemService
         if (name.Length == 0) throw new BusinessRuleException("Name is required.");
         var newLabel = CleanLabel(req.UnitLabel);
         if (newLabel != null && item.Unit != "pcs") throw new BusinessRuleException("A unit name is only for pieces items.");
-        if (req.MinStock > 999_999_999m || decimal.Round(req.MinStock, 3) != req.MinStock) throw new BusinessRuleException("Minimum stock must have at most 3 decimals.");
-        var before = new { item.Code, item.Name, item.UnitLabel, item.MinStock, item.IsActive, item.Currency };
+        var before = new { item.Code, item.Name, item.UnitLabel, item.IsActive, item.Currency };
         var target = item.Unit == "pcs" ? newLabel : null;
         if (target != item.UnitLabel && await _db.StockMovements.AnyAsync(m => m.ItemId == id))
             throw new BusinessRuleException(LabelLockedMessage);
@@ -173,7 +174,6 @@ public class ItemService
         }
         item.UnitLabel = target;
         item.Name = name;
-        item.MinStock = req.MinStock;
         item.IsActive = req.IsActive;
         item.Currency = CleanCurrency(req.Currency);
         await _db.SaveChangesAsync();
@@ -211,6 +211,6 @@ public class ItemService
     private static ItemResponse ToResponse(Item i, decimal balance, bool hasMovements = false, Price? price = null) => new()
     {
         Id = i.Id, Code = i.Code, Name = i.Name, Kind = i.Kind, Unit = i.Unit, UnitLabel = i.UnitLabel, HasMovements = hasMovements,
-        SellPrice = price?.UnitPrice, SellPriceSetAt = price?.SetAt, MinStock = i.MinStock, Currency = i.Currency, IsActive = i.IsActive, Balance = balance, IsLow = balance < i.MinStock
+        SellPrice = price?.UnitPrice, SellPriceSetAt = price?.SetAt, Currency = i.Currency, IsActive = i.IsActive, Balance = balance, IsLow = balance < LowStockThreshold, StockStatus = StatusOf(balance)
     };
 }
